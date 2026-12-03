@@ -1,18 +1,40 @@
-// Import Express framework and log controller functions
 import express from "express";
-import {
-  getLogs,
-  getLogById
-} from "../controllers/logsController.js";
 
-// Create Express router instance
+import { fetchLogById, fetchLogFacets, fetchLogs } from "../services/logService.js";
+import { handle, notFound, parseChoice, parseDate, parseId, parsePage, parseText, SEVERITIES } from "../lib/http.js";
+
 const router = express.Router();
 
-// Define routes for logs
-// GET /logs - Get logs with optional filters
-router.get("/", getLogs);
-// GET /logs/:id - Get a specific log by ID
-router.get("/:id", getLogById);
+router.get(
+  "/",
+  handle(async (req, res) => {
+    const filters = {
+      device: parseText(req.query.device, "device", 50),
+      eventType: parseText(req.query.event_type, "event_type", 100),
+      severity: parseChoice(req.query.severity, "severity", SEVERITIES),
+      from: parseDate(req.query.from, "from"),
+      to: parseDate(req.query.to, "to"),
+      reportId: req.query.report_id ? parseId(req.query.report_id, "report_id") : undefined,
+      q: parseText(req.query.q, "q", 120)
+    };
+    res.json(await fetchLogs(filters, parsePage(req.query)));
+  })
+);
 
-// Export the router for use in the main application
+router.get(
+  "/facets",
+  handle(async (req, res) => {
+    res.json(await fetchLogFacets());
+  })
+);
+
+router.get(
+  "/:id",
+  handle(async (req, res) => {
+    const log = await fetchLogById(parseId(req.params.id));
+    if (!log) throw notFound("log");
+    res.json(log);
+  })
+);
+
 export default router;

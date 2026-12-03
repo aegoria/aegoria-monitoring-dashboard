@@ -1,18 +1,24 @@
-// Import Express framework and dashboard controller functions
 import express from "express";
-import {
-  getDashboardSummary,
-  getDashboardActivity
-} from "../controllers/dashboardController.js";
 
-// Create Express router instance
+import { fetchDashboardActivity, fetchDashboardSummary } from "../services/dashboardService.js";
+import { badRequest, handle } from "../lib/http.js";
+
 const router = express.Router();
 
-// Define routes for dashboard
-// GET /dashboard/summary - Get dashboard summary data
-router.get("/summary", getDashboardSummary);
-// GET /dashboard/activity - Get dashboard activity data
-router.get("/activity", getDashboardActivity);
+router.get(
+  "/summary",
+  handle(async (req, res) => {
+    res.json(await fetchDashboardSummary());
+  })
+);
 
-// Export the router for use in the main application
+router.get(
+  "/activity",
+  handle(async (req, res) => {
+    const days = req.query.days === undefined ? 14 : Number(req.query.days);
+    if (!Number.isInteger(days) || days < 1 || days > 90) throw badRequest("days must be between 1 and 90");
+    res.json(await fetchDashboardActivity(days));
+  })
+);
+
 export default router;

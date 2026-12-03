@@ -1,0 +1,73 @@
+// display helpers. times are shown in utc, matching what the backend stores
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+const toDate = (value: string | null | undefined) => {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+export const fmtDateTime = (value: string | null | undefined) => {
+  const d = toDate(value);
+  if (!d) return "-";
+  return `${MONTHS[d.getUTCMonth()]} ${pad(d.getUTCDate())}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+};
+
+export const fmtDay = (value: string | null | undefined) => {
+  const d = toDate(value);
+  return d ? `${MONTHS[d.getUTCMonth()]} ${pad(d.getUTCDate())}` : "-";
+};
+
+export const fmtRelative = (value: string | null | undefined) => {
+  const d = toDate(value);
+  if (!d) return "never";
+  const seconds = Math.round((Date.now() - d.getTime()) / 1000);
+  if (seconds < 60) return "just now";
+  const units: [number, string][] = [
+    [60, "min"],
+    [3600, "h"],
+    [86400, "d"],
+    [2592000, "mo"]
+  ];
+  let label = `${Math.floor(seconds / 60)} min`;
+  for (const [size, unit] of units) if (seconds >= size) label = `${Math.floor(seconds / size)} ${unit}`;
+  return `${label} ago`;
+};
+
+export const fmtNumber = (value: number | null | undefined) =>
+  value === null || value === undefined ? "-" : new Intl.NumberFormat("en-US").format(value);
+
+export const fmtScore = (value: number | null | undefined, digits = 2) =>
+  value === null || value === undefined || Number.isNaN(value) ? "-" : value.toFixed(digits);
+
+export const humanize = (value: string | null | undefined) =>
+  value ? value.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase() : "-";
+
+// rust serializes enum names without separators, spell the known ones out
+const EVENT_NAMES: Record<string, string> = {
+  processexecution: "process execution",
+  networkconnection: "network connection",
+  privilegeescalation: "privilege escalation",
+  fileaccess: "file access",
+  systemevent: "system event"
+};
+export const eventName = (value: string | null | undefined) =>
+  value ? (EVENT_NAMES[value.toLowerCase()] ?? humanize(value)) : "-";
+
+export const csvEscape = (value: unknown) => {
+  const text = value === null || value === undefined ? "" : String(value);
+  // leading formula characters are neutralized so a spreadsheet never evaluates them
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+export const downloadFile = (name: string, content: string, type: string) => {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+};

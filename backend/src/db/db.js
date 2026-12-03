@@ -1,115 +1,132 @@
-// Import PostgreSQL client library and dotenv for environment variables
-import pg from "pg";
-import dotenv from "dotenv";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
 
-// Load environment variables from .env file
-dotenv.config();
+import config from "../config.js";
 
-// Extract Pool class from pg module
 const { Pool, Client } = pg;
 
-const dbConfig = {
-  host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT) || 5432,
-  user: process.env.DB_USER || "postgres",
-  password: process.env.DB_PASSWORD || "postgres",
-  database: process.env.DB_NAME || "monitoring_db"
-};
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const DATABASE_DIR = path.resolve(here, "../../../database");
 
-// Create a connection pool for PostgreSQL database
-const pool = new Pool(dbConfig);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const schemaPath = path.resolve(__dirname, "../../../database/schema.sql");
+// thrown when postgres cannot be reached, the error handler turns it into a 503
+export class DatabaseUnavailable extends Error {}
 
-// Helper to log a more helpful error when the database is missing
-const logDbError = (err, dbName) => {
-  if (err.message.includes("database \"" + dbName + "\" does not exist")) {
-    console.error(
-      `PostgreSQL connection failed: database '${dbName}' does not exist. ` +
-        `Create it with 'createdb ${dbName}' or update your DB_NAME in .env.`
-    );
-  } else {
-    console.error("PostgreSQL connection failed:", err.message);
-  }
-};
+// timestamps are stored without a zone and always mean utc, on both sides of the wire
+pg.types.setTypeParser(1114, (value) => new Date(`${value.replace(" ", "T")}Z`));
+const UTC = "-c timezone=UTC";
 
-const isMissingDatabaseError = (err, dbName) =>
-  err.message.includes(`database "${dbName}" does not exist`);
+const pool = new Pool({ ...config.db, options: UTC, max: 10, idleTimeoutMillis: 30_000 });
+pool.on("error", (err) => console.error("[db] idle client error:", err.message));
 
-const quoteIdentifier = (value) => `"${String(value).replace(/"/g, "\"\"")}"`;
+const quoteIdentifier = (value) => `"${String(value).replace(/"/g, '""')}"`;
 
-const createDatabaseIfMissing = async (dbName) => {
-  const adminClient = new Client({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: "postgres"
-  });
-
-  await adminClient.connect();
-
+const createDatabaseIfMissing = async () => {
+  const admin = new Client({ ...config.db, options: UTC, database: "postgres" });
+  await admin.connect();
   try {
-    const { rowCount } = await adminClient.query(
-      "SELECT 1 FROM pg_database WHERE datname = $1",
-      [dbName]
-    );
-
+    const { rowCount } = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [
+      config.db.database
+    ]);
     if (rowCount === 0) {
-      await adminClient.query(`CREATE DATABASE ${quoteIdentifier(dbName)}`);
-      console.log(`Created PostgreSQL database '${dbName}'`);
+      const name = quoteIdentifier(config.db.database);
+      // windows installs default to win1252, which cannot store the unicode in reports
+      try {
+        await admin.query(`CREATE DATABASE ${name} ENCODING 'UTF8' TEMPLATE template0`);
+      } catch (err) {
+        console.warn(`[db] utf8 create failed (${err.message}), using server defaults`);
+        await admin.query(`CREATE DATABASE ${name}`);
+      }
+      console.log(`[db] created database ${config.db.database}`);
     }
   } finally {
-    await adminClient.end();
+    await admin.end();
   }
 };
 
-const ensureSchema = async () => {
-  const schemaSql = await readFile(schemaPath, "utf8");
-  await pool.query(schemaSql);
+export const runSqlFile = async (name) => {
+  const sql = await readFile(path.join(DATABASE_DIR, name), "utf8");
+  await pool.query(sql);
 };
 
-const initializeDatabase = async () => {
+const initialize = async () => {
   try {
     const client = await pool.connect();
     client.release();
   } catch (err) {
-    if (!isMissingDatabaseError(err, process.env.DB_NAME)) {
-      throw err;
-    }
-
-    await createDatabaseIfMissing(process.env.DB_NAME);
+    if (err.code !== "3D000") throw err; // 3d000: database does not exist
+    await createDatabaseIfMissing();
   }
-
-  await ensureSchema();
-  console.log(`Connected to PostgreSQL database '${process.env.DB_NAME}'`);
+  await runSqlFile("schema.sql");
+  const { rows } = await pool.query(
+    "SELECT pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = current_database()"
+  );
+  if (rows[0].enc !== "UTF8") {
+    console.warn(
+      `[db] database encoding is ${rows[0].enc}, not utf8: reports with unicode will be rejected. ` +
+        "recreate it with ENCODING 'UTF8' TEMPLATE template0"
+    );
+  }
+  console.log(`[db] connected to ${config.db.database} on ${config.db.host}:${config.db.port}`);
 };
 
-const initializationPromise = initializeDatabase().catch((err) => {
-  logDbError(err, process.env.DB_NAME);
-  throw err;
-});
+// first caller triggers init, a failure is forgotten so the next request retries
+let ready = null;
+export const ensureReady = () => {
+  if (!ready) {
+    ready = initialize().catch((err) => {
+      ready = null;
+      console.error(`[db] not ready: ${err.message}`);
+      throw new DatabaseUnavailable(err.message);
+    });
+  }
+  return ready;
+};
 
-// Handle unexpected errors on the pool
-pool.on("error", (err) => {
-  console.error("Unexpected PostgreSQL error:", err);
-});
+const CONNECTION_ERRORS = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "57P01", "57P03"]);
+
+const guard = async (fn) => {
+  await ensureReady();
+  try {
+    return await fn();
+  } catch (err) {
+    if (CONNECTION_ERRORS.has(err.code)) throw new DatabaseUnavailable(err.message);
+    throw err;
+  }
+};
 
 const db = {
-  query: async (...args) => {
-    await initializationPromise;
-    return pool.query(...args);
+  query: (text, values) => guard(() => pool.query(text, values)),
+
+  // runs fn(client) inside begin/commit, rolling back on any error
+  transaction: (fn) =>
+    guard(async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const result = await fn(client);
+        await client.query("COMMIT");
+        return result;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    }),
+
+  ping: async () => {
+    try {
+      await ensureReady();
+      await pool.query("SELECT 1");
+      return true;
+    } catch {
+      return false;
+    }
   },
-  connect: async () => {
-    await initializationPromise;
-    return pool.connect();
-  },
-  end: (...args) => pool.end(...args),
-  ready: initializationPromise
+
+  end: () => pool.end()
 };
 
 export default db;

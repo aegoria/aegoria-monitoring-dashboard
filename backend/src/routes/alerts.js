@@ -1,21 +1,53 @@
-// Import Express framework and alert controller functions
 import express from "express";
-import {
-  getAlerts,
-  getAlertById,
-  updateAlertStatus
-} from "../controllers/alertsController.js";
 
-// Create Express router instance
+import { changeAlertStatus, fetchAlertById, fetchAlerts } from "../services/alertService.js";
+import {
+  ALERT_STATUSES,
+  badRequest,
+  handle,
+  notFound,
+  parseChoice,
+  parseId,
+  parsePage,
+  parseText,
+  SEVERITIES
+} from "../lib/http.js";
+
 const router = express.Router();
 
-// Define routes for alerts
-// GET /alerts - Get all alerts with optional filters
-router.get("/", getAlerts);
-// GET /alerts/:id - Get a specific alert by ID
-router.get("/:id", getAlertById);
-// PATCH /alerts/:id/status - Update the status of a specific alert
-router.patch("/:id/status", updateAlertStatus);
+router.get(
+  "/",
+  handle(async (req, res) => {
+    const filters = {
+      severity: parseChoice(req.query.severity, "severity", SEVERITIES),
+      status: parseChoice(req.query.status, "status", ALERT_STATUSES),
+      device: parseText(req.query.device, "device", 50),
+      reportId: req.query.report_id ? parseId(req.query.report_id, "report_id") : undefined,
+      q: parseText(req.query.q, "q", 120)
+    };
+    res.json(await fetchAlerts(filters, parsePage(req.query)));
+  })
+);
 
-// Export the router for use in the main application
+router.get(
+  "/:id",
+  handle(async (req, res) => {
+    const alert = await fetchAlertById(parseId(req.params.id));
+    if (!alert) throw notFound("alert");
+    res.json(alert);
+  })
+);
+
+router.patch(
+  "/:id/status",
+  handle(async (req, res) => {
+    const id = parseId(req.params.id);
+    const status = parseChoice(req.body?.status, "status", ALERT_STATUSES);
+    if (!status) throw badRequest("status is required");
+    const alert = await changeAlertStatus(id, status);
+    if (!alert) throw notFound("alert");
+    res.json(alert);
+  })
+);
+
 export default router;

@@ -1,15 +1,21 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
 
-// 1. 忽略引入 .jsx 文件的 TypeScript 类型警告
-// @ts-ignore
-import App from './App'
-import './index.css'
+import "@fontsource/ibm-plex-sans/300.css";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-mono/300.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "./styles.css";
 
-// 2. 在 getElementById('root') 后面加上一个感叹号 (!)
-// 这在 TypeScript 中叫做“非空断言”，意思是向 TS 保证："我确定这个 root 节点一定存在，绝对不是 null"
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
+import App from "./App";
+
+const root = document.getElementById("root");
+if (!root) throw new Error("missing #root element");
+
+createRoot(root).render(
+  <StrictMode>
     <App />
-  </React.StrictMode>,
-)
+  </StrictMode>
+);

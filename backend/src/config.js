@@ -1,0 +1,58 @@
+import crypto from "node:crypto";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const env = process.env;
+
+const int = (value, fallback) => {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const list = (value) =>
+  (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+// without a fixed secret every restart signs users out, which is fine for local work only
+let authSecret = env.AUTH_SECRET ?? "";
+if (authSecret.length < 32) {
+  if (env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be at least 32 characters in production");
+  }
+  authSecret = crypto.randomBytes(48).toString("hex");
+  console.warn("[config] AUTH_SECRET missing or short, using a random one for this process");
+}
+
+const config = {
+  port: int(env.PORT, 3001),
+  host: env.HOST || "127.0.0.1",
+  corsOrigins: list(env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173"),
+  db: {
+    host: env.DB_HOST || "localhost",
+    port: int(env.DB_PORT, 5432),
+    user: env.DB_USER || "postgres",
+    password: env.DB_PASSWORD || "postgres",
+    database: env.DB_NAME || "monitoring_db"
+  },
+  auth: {
+    username: env.ADMIN_USERNAME || "admin",
+    password: env.ADMIN_PASSWORD || "",
+    displayName: env.ADMIN_DISPLAY_NAME || "security lead",
+    secret: authSecret,
+    ttlSeconds: int(env.AUTH_TTL_HOURS, 8) * 3600
+  },
+  ingestToken: env.AEGORIA_INGEST_TOKEN || "",
+  bodyLimit: env.BODY_LIMIT || "5mb"
+};
+
+if (config.auth.password.length < 8) {
+  console.warn("[config] ADMIN_PASSWORD is unset or under 8 characters, sign in is disabled");
+}
+if (config.ingestToken.length < 16) {
+  console.warn("[config] AEGORIA_INGEST_TOKEN is unset or under 16 characters, report ingest is disabled");
+}
+
+export default config;

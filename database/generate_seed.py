@@ -1,33 +1,33 @@
-# Just for testing purposes, not to be used in production
-# This script generates a seed.sql file with some dummy data for the users table.
+# just for testing purposes, not to be used in production
+# this script generates a seed.sql file with some dummy data for the users table.
 
 from pathlib import Path
 from random import choice, randint, random
 from datetime import datetime, timedelta
 import json
 
-# Path to output SQL file
+# path to output sql file
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_FILE = BASE_DIR / "seed_data.sql"
 
-# Define constants for random data generation
+# define constants for random data generation
 ROLES = ["admin", "analyst", "operator", "viewer"]
 
-# These are used for both audit_logs and alerts to maintain consistency
+# these are used for both audit_logs and alerts to maintain consistency
 SEVERITIES = ["low", "medium", "high", "critical"]
 ALERT_LEVELS = ["info", "warning", "high", "critical"]
 MODEL_SOURCES = ["primary", "secondary"]
 
-# For audit log generation
+# for audit log generation
 OS_TYPES = ["Windows", "Linux", "macOS"]
 WINDOWS_VERSIONS = ["10", "11", "Server 2019", "Server 2022"]
 LINUX_VERSIONS = ["Ubuntu 22.04", "Debian 12", "CentOS 9", "RHEL 9"]
 MAC_VERSIONS = ["13 Ventura", "14 Sonoma"]
 
-# Agent versions for event payloads
+# agent versions for event payloads
 AGENT_VERSIONS = ["1.0.2", "1.1.0", "1.2.4", "2.0.1"]
 
-# Event types and categories for audit logs
+# event types and categories for audit logs
 EVENT_TYPES = [
     "login_success",
     "login_failed",
@@ -41,7 +41,7 @@ EVENT_TYPES = [
     "config_change",
 ]
 
-# Mapping of event types to broader categories for better organization
+# mapping of event types to broader categories for better organization
 EVENT_CATEGORIES = {
     "login_success": "authentication",
     "login_failed": "authentication",
@@ -55,37 +55,37 @@ EVENT_CATEGORIES = {
     "config_change": "configuration",
 }
 
-# Common process names for process creation events
+# common process names for process creation events
 PROCESS_NAMES = [
     "chrome.exe", "powershell.exe", "cmd.exe", "explorer.exe",
     "ssh", "systemd", "nginx", "python.exe", "node.exe",
     "svchost.exe", "lsass.exe", "reg.exe", "sc.exe"
 ]
 
-# Common parent processes for process creation events to add realism
+# common parent processes for process creation events to add realism
 PARENT_PROCESSES = [
     "explorer.exe", "services.exe", "systemd", "cmd.exe", "powershell.exe"
 ]
 
-# Common service names for service installation/change events
+# common service names for service installation/change events
 SERVICE_NAMES = [
     "W32Time", "Spooler", "WinDefend", "sshd", "nginx", "postgresql", "docker"
 ]
 
-# Common registry keys for Windows events
+# common registry keys for windows events
 REGISTRY_KEYS = [
     r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run",
     r"HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services",
     r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
 ]
 
-# Common actions for events
+# common actions for events
 ACTIONS = ["allowed", "blocked", "modified", "created", "deleted", "executed"]
 
-# Privilege levels for events that involve user permissions
+# privilege levels for events that involve user permissions
 PRIVILEGE_LEVELS = ["user", "power_user", "administrator", "system"]
 
-# MITRE techniques and tactics for mapping suspicious events to known attack patterns
+# mitre techniques and tactics for mapping suspicious events to known attack patterns
 MITRE_PAIRS = [
     ("T1078", "Valid Accounts", "Initial Access"),
     ("T1059", "Command and Scripting Interpreter", "Execution"),
@@ -99,7 +99,7 @@ MITRE_PAIRS = [
     ("T1562", "Impair Defenses", "Defense Evasion"),
 ]
 
-# Detection rules that might trigger based on the event characteristics and anomaly scores
+# detection rules that might trigger based on the event characteristics and anomaly scores
 DETECTION_RULES = [
     "Excessive Failed Logins",
     "Suspicious PowerShell Invocation",
@@ -112,10 +112,10 @@ DETECTION_RULES = [
     "Known Benign Activity",
 ]
 
-# Possible report statuses for generated reports
+# possible report statuses for generated reports
 REPORT_STATUSES = ["generated", "pending", "failed"]
 
-# Sample first and last names for user generation
+# sample first and last names for user generation
 FIRST_NAMES = [
     "Alice", "Bob", "Charlie", "David", "Emma", "Farah", "George", "Hugo",
     "Ines", "Jules", "Karim", "Lina", "Maya", "Nora", "Oscar", "Paul",
@@ -128,15 +128,15 @@ LAST_NAMES = [
     "David", "Bertrand", "Roux", "Vincent", "Fournier", "Morel"
 ]
 
-# This function is used to escape single quotes in SQL string literals to prevent syntax errors when inserting data into the database.
+# this function is used to escape single quotes in sql string literals to prevent syntax errors when inserting data into the database.
 def sql_escape(value: str) -> str:
     return value.replace("'", "''")
 
-# This function formats a datetime object into a string that can be used in SQL queries, following the standard 'YYYY-MM-DD HH:MM:SS' format.
+# this function formats a datetime object into a string that can be used in sql queries, following the standard 'yyyy-mm-dd hh:mm:ss' format.
 def ts(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
-# This function generates a random datetime object in the past, within a specified number of days.
+# this function generates a random datetime object in the past, within a specified number of days.
 def random_past_datetime(days_back: int = 30) -> datetime:
     now = datetime.now()
     delta = timedelta(
@@ -147,29 +147,29 @@ def random_past_datetime(days_back: int = 30) -> datetime:
     )
     return now - delta
 
-# These functions are responsible for generating realistic values for various fields in the audit logs and alerts, 
-# such as usernames, email addresses, device IDs, hostnames, OS versions, IP addresses, file paths, and hashes. 
-# They use randomization to create diverse and plausible data points that can be used for testing and development purposes.
+# these functions are responsible for generating realistic values for various fields in the audit logs and alerts, 
+# such as usernames, email addresses, device ids, hostnames, os versions, ip addresses, file paths, and hashes. 
+# they use randomization to create diverse and plausible data points that can be used for testing and development purposes.
 def make_username(first_name: str, last_name: str, index: int) -> str:
     return f"{first_name.lower()}.{last_name.lower()}{index}"
 
-# This function generates an email address based on the provided username, using a fixed domain for consistency in the generated data.
+# this function generates an email address based on the provided username, using a fixed domain for consistency in the generated data.
 def make_email(username: str) -> str:
     return f"{username}@monitoring.local"
 
-# This function creates a device ID in the format "dev-XXX", where XXX is a random three-digit number, 
+# this function creates a device id in the format "dev-xxx", where xxx is a random three-digit number, 
 # simulating a unique identifier for devices in the audit logs.
 def make_device_id() -> str:
     return f"dev-{randint(1, 40):03d}"
 
-# This function generates a hostname based on the operating system type, using a prefix that corresponds 
-# to the OS and a random four-digit number to create a realistic hostname for devices in the audit logs.
+# this function generates a hostname based on the operating system type, using a prefix that corresponds 
+# to the os and a random four-digit number to create a realistic hostname for devices in the audit logs.
 def make_hostname(os_type: str) -> str:
     prefix = {"Windows": "WIN", "Linux": "LNX", "macOS": "MAC"}[os_type]
     return f"{prefix}-{randint(1000, 9999)}"
 
-# This function selects a random OS version from predefined lists based on the operating system type, 
-# ensuring that the generated audit logs contain realistic OS version information for the devices involved in the events.
+# this function selects a random os version from predefined lists based on the operating system type, 
+# ensuring that the generated audit logs contain realistic os version information for the devices involved in the events.
 def make_os_version(os_type: str) -> str:
     if os_type == "Windows":
         return choice(WINDOWS_VERSIONS)
@@ -177,13 +177,13 @@ def make_os_version(os_type: str) -> str:
         return choice(LINUX_VERSIONS)
     return choice(MAC_VERSIONS)
 
-# This function generates a random IP address, with the option to create either private or public IPs.
+# this function generates a random ip address, with the option to create either private or public ips.
 def make_ip(private=True) -> str:
     if private:
         return f"10.{randint(0,255)}.{randint(0,255)}.{randint(1,254)}"
     return f"{randint(11,223)}.{randint(0,255)}.{randint(0,255)}.{randint(1,254)}"
 
-# This function generates a file path based on the operating system type, 
+# this function generates a file path based on the operating system type, 
 # providing realistic paths that might be accessed or modified in the events recorded in the audit logs.
 def make_file_path(os_type: str) -> str:
     if os_type == "Windows":
@@ -200,12 +200,12 @@ def make_file_path(os_type: str) -> str:
         "/tmp/script.sh",
     ])
 
-# This function generates a random hash string, simulating file hashes that might be recorded in the audit logs for file access events.
+# this function generates a random hash string, simulating file hashes that might be recorded in the audit logs for file access events.
 def make_hash() -> str:
     chars = "abcdef0123456789"
     return "".join(choice(chars) for _ in range(64))
 
-# These functions are used to infer the alert level and severity of events based on their anomaly scores and types, 
+# these functions are used to infer the alert level and severity of events based on their anomaly scores and types, 
 # allowing for a more nuanced and realistic generation of audit logs and alerts that reflect common patterns in cybersecurity monitoring
 def infer_alert_level(score: float) -> str:
     if score >= 0.9:
@@ -216,7 +216,7 @@ def infer_alert_level(score: float) -> str:
         return "warning"
     return "info"
 
-# This function determines the severity of an event based on its type and anomaly score, 
+# this function determines the severity of an event based on its type and anomaly score, 
 # assigning higher severity levels to events that are more likely to indicate malicious activity or significant security incidents.
 def infer_severity(event_type: str, anomaly_score: float) -> str:
     if event_type in {"privilege_escalation", "service_install"} and anomaly_score > 0.7:
@@ -227,9 +227,9 @@ def infer_severity(event_type: str, anomaly_score: float) -> str:
         return "medium"
     return "low"
 
-# This function generates a list of user dictionaries, each containing an ID, username, email, role, and creation timestamp. 
-# The usernames and emails are generated based on random combinations of first and last names, and the roles are randomly assigned from a predefined list. 
-# This function is essential for creating realistic user data that can be associated with the audit logs and alerts in the generated seed data.
+# this function generates a list of user dictionaries, each containing an id, username, email, role, and creation timestamp. 
+# the usernames and emails are generated based on random combinations of first and last names, and the roles are randomly assigned from a predefined list. 
+# this function is essential for creating realistic user data that can be associated with the audit logs and alerts in the generated seed data.
 def generate_users(count: int = 25):
     users = []
     for i in range(1, count + 1):
@@ -245,20 +245,20 @@ def generate_users(count: int = 25):
         })
     return users
 
-# This function builds a detailed event payload for a given user, 
+# this function builds a detailed event payload for a given user, 
 # simulating various types of events that might be recorded in the audit logs. 
-# It randomly determines the event type, associated attributes, 
+# it randomly determines the event type, associated attributes, 
 # and whether the event is suspicious based on the anomaly score and event characteristics.
 def build_event_payload(user):
-    # Randomly select an OS type and event type for the event payload, and determine the corresponding event category.
+    # randomly select an os type and event type for the event payload, and determine the corresponding event category.
     os_type = choice(OS_TYPES)
     event_type = choice(EVENT_TYPES)
     event_category = EVENT_CATEGORIES[event_type]
     anomaly_score = round(random(), 2)
     mitre_technique, detection_rule, mitre_tactic = None, None, None
 
-    # Determine if the event is suspicious based on the anomaly score and event type, 
-    # and assign MITRE technique and detection rule if it is.
+    # determine if the event is suspicious based on the anomaly score and event type, 
+    # and assign mitre technique and detection rule if it is.
     suspicious = anomaly_score > 0.72 or event_type in {"login_failed", "privilege_escalation", "service_install"}
     if suspicious:
         technique_id, technique_name, tactic = choice(MITRE_PAIRS)
@@ -268,16 +268,16 @@ def build_event_payload(user):
     else:
         detection_rule = "Known Benign Activity"
 
-    # Generate source and destination IPs, with the destination IP being public if the event is suspicious, and private otherwise.
+    # generate source and destination ips, with the destination ip being public if the event is suspicious, and private otherwise.
     source_ip = make_ip(private=True)
     destination_ip = make_ip(private=False if suspicious else True)
 
-    # Determine login attempt count and status based on the event type, 
+    # determine login attempt count and status based on the event type, 
     # with failed login events having a random number of attempts and a "failed" status, while successful logins have a "success" status.
     login_attempt_count = randint(1, 8) if event_type == "login_failed" else 1
     login_status = "failed" if event_type == "login_failed" else ("success" if event_type == "login_success" else None)
 
-    # Randomly select a process name, parent process, and privilege level for events that involve processes, services, or privileges,
+    # randomly select a process name, parent process, and privilege level for events that involve processes, services, or privileges,
     # with adjustments to the privilege level and anomaly score for certain event types to reflect their potential severity and risk.
     process_name = choice(PROCESS_NAMES)
     parent_process = choice(PARENT_PROCESSES)
@@ -296,7 +296,7 @@ def build_event_payload(user):
     alert_level = infer_alert_level(anomaly_score)
     event_severity = infer_severity(event_type, anomaly_score)
 
-    # Build the event payload with all the generated and inferred attributes, 
+    # build the event payload with all the generated and inferred attributes, 
     # creating a comprehensive representation of the event that can be stored in the audit logs 
     # and used for generating alerts and reports.
     payload = {
@@ -341,7 +341,7 @@ def build_event_payload(user):
 
     return payload
 
-# This function takes an event payload and generates a human-readable summary of the event based on its type and key attributes.
+# this function takes an event payload and generates a human-readable summary of the event based on its type and key attributes.
 def summarize_event(payload):
     event_type = payload["event_type"]
     username = payload["username"]
@@ -367,8 +367,8 @@ def summarize_event(payload):
         return f"Privilege escalation suspected for {username} on {host}."
     return f"Configuration changed on {host} by {username}."
 
-# This function generates a list of audit log entries based on the provided users, 
-# creating realistic event messages that include rich JSON payloads with summaries and details of each event.
+# this function generates a list of audit log entries based on the provided users, 
+# creating realistic event messages that include rich json payloads with summaries and details of each event.
 def generate_audit_logs(users, count: int = 700):
     logs = []
     for i in range(1, count + 1):
@@ -377,7 +377,7 @@ def generate_audit_logs(users, count: int = 700):
         event_time = datetime.strptime(payload["timestamp"], "%Y-%m-%d %H:%M:%S")
         summary = summarize_event(payload)
 
-        # Store rich JSON inside event_message
+        # store rich json inside event_message
         event_message = json.dumps({
             "summary": summary,
             "details": payload
@@ -395,7 +395,7 @@ def generate_audit_logs(users, count: int = 700):
         })
     return logs
 
-# This function generates a list of alert entries based on the provided audit logs, 
+# this function generates a list of alert entries based on the provided audit logs, 
 # selecting suspicious logs and creating alert descriptions that summarize the key attributes of the events that triggered the alerts, 
 # such as the alert level, event type, hostname, username, anomaly score, model source, and detection rule.
 def generate_alerts(audit_logs, count: int = 140):
@@ -427,7 +427,7 @@ def generate_alerts(audit_logs, count: int = 140):
         })
     return alerts
 
-# This function generates a list of report entries with predefined names and random statuses, 
+# this function generates a list of report entries with predefined names and random statuses, 
 # simulating the generation of various types of reports that might be used for dashboard validation and backend stress testing, 
 # with summaries that reflect the status of each report.
 def generate_reports(count: int = 20):
@@ -471,12 +471,12 @@ def generate_reports(count: int = 20):
         })
     return reports
 
-# This function builds the SQL content for inserting the generated users, audit logs, alerts, and reports into the database,
-# including the necessary SQL statements to truncate existing data and insert new rows with properly escaped values and formatted timestamps.
+# this function builds the sql content for inserting the generated users, audit logs, alerts, and reports into the database,
+# including the necessary sql statements to truncate existing data and insert new rows with properly escaped values and formatted timestamps.
 def build_sql(users, audit_logs, alerts, reports):
     lines = []
-    lines.append("-- Auto-generated by generate_seed.py")
-    lines.append("-- Rich cyber-security seed data stored in current schema")
+    lines.append("-- generated by generate_seed.py, do not edit by hand")
+    lines.append("-- demo telemetry for the four core tables, loaded by `npm run db:seed`")
     lines.append("")
     lines.append("TRUNCATE TABLE alerts, audit_logs, reports, users RESTART IDENTITY;")
     lines.append("")
@@ -522,14 +522,14 @@ def build_sql(users, audit_logs, alerts, reports):
 
     return "\n".join(lines)
 
-# The main function orchestrates the generation of users, audit logs, alerts, and reports, and then builds the SQL content to be written to the output file. 
-# It also prints a summary of the generated data, including the number of users, audit logs, alerts, and reports, to provide feedback on the seeding process.
+# the main function orchestrates the generation of users, audit logs, alerts, and reports, and then builds the sql content to be written to the output file. 
+# it also prints a summary of the generated data, including the number of users, audit logs, alerts, and reports, to provide feedback on the seeding process.
 def main():
-    # Generate users, audit logs, alerts, and reports with realistic and rich data for testing and development purposes.
-    users = generate_users(25) # Default is 25, but can be adjusted to generate more or fewer users as needed for testing.
-    audit_logs = generate_audit_logs(users, 700) # Default is 700, but can be adjusted to generate more or fewer audit logs to simulate different volumes of data for testing.
-    alerts = generate_alerts(audit_logs, 140) # Default is 140, but can be adjusted to generate more or fewer alerts as needed for testing.
-    reports = generate_reports(20) # Default is 20, but can be adjusted to generate more or fewer reports as needed for testing.
+    # generate users, audit logs, alerts, and reports with realistic and rich data for testing and development purposes.
+    users = generate_users(25) # default is 25, but can be adjusted to generate more or fewer users as needed for testing.
+    audit_logs = generate_audit_logs(users, 700) # default is 700, but can be adjusted to generate more or fewer audit logs to simulate different volumes of data for testing.
+    alerts = generate_alerts(audit_logs, 140) # default is 140, but can be adjusted to generate more or fewer alerts as needed for testing.
+    reports = generate_reports(20) # default is 20, but can be adjusted to generate more or fewer reports as needed for testing.
 
     sql_content = build_sql(users, audit_logs, alerts, reports)
     OUTPUT_FILE.write_text(sql_content, encoding="utf-8")

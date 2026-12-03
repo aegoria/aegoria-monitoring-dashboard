@@ -1,68 +1,72 @@
-// Import required modules
-import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import express from "express";
 
-// Import route handlers
-import devicesRoutes from "./routes/devices.js";
-import logsRoutes from "./routes/logs.js";
+import { login, publicUser, requireAuth } from "./auth.js";
+import config from "./config.js";
+import db, { ensureReady } from "./db/db.js";
+import { handle } from "./lib/http.js";
+import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import alertsRoutes from "./routes/alerts.js";
 import dashboardRoutes from "./routes/dashboard.js";
+import devicesRoutes from "./routes/devices.js";
+import logsRoutes from "./routes/logs.js";
+import reportsRoutes from "./routes/reports.js";
 
-// Import error handling middleware
-import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
-
-// Load environment variables from .env file
-dotenv.config();
-
-// Create Express application instance
 const app = express();
-const PORT = process.env.PORT || 3000;
+app.disable("x-powered-by");
 
-// Middleware setup
-// Enable CORS for cross-origin requests
-app.use(cors());
-// Parse JSON request bodies
-app.use(express.json());
-
-// Root route - health check endpoint
-app.get("/", (req, res) => {
-  res.json({
-    message: "Cybersecurity dashboard backend API is running"
+// this is a json api: no framing, no sniffing, no caching of security data
+app.use((req, res, next) => {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "same-site"
   });
+  next();
 });
 
-// Temporary authentication endpoint for demonstration purposes
-app.post("/auth/login", (req, res) => {
-  const { username, password } = req.body;
+app.use(
+  cors({
+    origin: (origin, done) => done(null, !origin || config.corsOrigins.includes(origin)),
+    allowedHeaders: ["Authorization", "Content-Type", "X-Aegoria-Token"],
+    methods: ["GET", "POST", "PATCH"]
+  })
+);
+app.use(express.json({ limit: config.bodyLimit }));
 
-  if (username === "admin" && password === "admin") {
-    res.json({
-      token: "fake-jwt-token-123",
-      user: {
-        username: "admin",
-        name: "Admin User",
-        role: "Security Lead"
-      }
-    });
-  } else {
-    res.status(401).json({
-      message: "Invalid username or password"
-    });
-  }
-});
+app.get("/", (req, res) => res.json({ service: "aegoria-dashboard-api", status: "ok" }));
+app.get(
+  "/health",
+  handle(async (req, res) => {
+    const database = await db.ping();
+    res.status(database ? 200 : 503).json({ status: database ? "ok" : "degraded", database });
+  })
+);
 
-// Mount route handlers
-app.use("/devices", devicesRoutes);
-app.use("/logs", logsRoutes);
-app.use("/alerts", alertsRoutes);
-app.use("/dashboard", dashboardRoutes);
+app.post("/auth/login", handle(login));
+app.get("/auth/me", requireAuth, (req, res) => res.json({ user: publicUser(), expires_at: new Date(req.user.exp * 1000) }));
 
-// Error handling middleware
+app.use("/reports", reportsRoutes); // mixed: ingest token for post, session for reads
+app.use("/devices", requireAuth, devicesRoutes);
+app.use("/logs", requireAuth, logsRoutes);
+app.use("/alerts", requireAuth, alertsRoutes);
+app.use("/dashboard", requireAuth, dashboardRoutes);
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-// Start the server
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+const server = app.listen(config.port, config.host, () => {
+  console.log(`[api] listening on http://${config.host}:${config.port}`);
+  // warm the pool and apply the schema, failures are retried on the next request
+  ensureReady().catch(() => {});
 });
+
+const shutdown = () => {
+  server.close(() => db.end().finally(() => process.exit(0)));
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+
+export default app;

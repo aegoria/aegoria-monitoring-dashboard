@@ -1,467 +1,520 @@
+# openapi description of the aegoria dashboard api.
+# paste into editor.swagger.io or any openapi viewer to browse it.
 openapi: 3.0.3
 info:
-  title: Cybersecurity Monitoring Platform API
-  version: 1.0.0
+  title: aegoria dashboard api
+  version: 2.0.0
   description: >
-    Backend API for the Group 3 cybersecurity monitoring platform.
-    It provides endpoints for devices, logs, alerts, and dashboard data.
+    storage, auth and read api behind the aegoria console. the pipeline orchestrator
+    posts reports with a shared ingest token, analysts read everything else with a
+    signed session token from /auth/login. all timestamps are utc.
 
 servers:
-  - url: http://localhost:3000
-    description: Local development server
+  - url: http://127.0.0.1:3001
+    description: local api (the vite dev server proxies /api to it)
 
 tags:
-  - name: Health
-    description: API status endpoint
-  - name: Devices
-    description: Endpoints related to monitored devices
-  - name: Logs
-    description: Endpoints related to system logs
-  - name: Alerts
-    description: Endpoints related to security alerts
-  - name: Dashboard
-    description: Endpoints related to summary and activity views
+  - name: health
+  - name: auth
+  - name: reports
+  - name: logs
+  - name: alerts
+  - name: devices
+  - name: dashboard
+
+security:
+  - session: []
 
 paths:
   /:
     get:
-      tags:
-        - Health
-      summary: Health check
-      description: Returns a message confirming that the backend API is running.
+      tags: [health]
+      summary: service banner
+      security: []
       responses:
-        '200':
-          description: API is running
+        "200":
+          description: the api is running
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: Cybersecurity dashboard backend API is running
+              example: { service: aegoria-dashboard-api, status: ok }
 
-  /devices:
+  /health:
     get:
-      tags:
-        - Devices
-      summary: Get all devices
-      description: Returns the list of monitored devices.
+      tags: [health]
+      summary: api and database health
+      security: []
       responses:
-        '200':
-          description: List of devices
+        "200":
+          description: api and database are up
           content:
             application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Device'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
+              example: { status: ok, database: true }
+        "503":
+          description: api is up, database is not
+          content:
+            application/json:
+              example: { status: degraded, database: false }
 
-  /devices/{id}:
-    get:
-      tags:
-        - Devices
-      summary: Get device by ID
-      description: Returns a single device by its ID.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Device ID
-          schema:
-            type: integer
-            example: 1
-      responses:
-        '200':
-          description: Device found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Device'
-        '404':
-          description: Device not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: Device not found
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /logs:
-    get:
-      tags:
-        - Logs
-      summary: Get logs
-      description: Returns logs with optional filters.
-      parameters:
-        - name: device_id
-          in: query
-          required: false
-          description: Filter logs by device ID
-          schema:
-            type: integer
-            example: 1
-        - name: event_type
-          in: query
-          required: false
-          description: Filter logs by event type
-          schema:
-            type: string
-            example: login_failure
-        - name: start
-          in: query
-          required: false
-          description: Start date/time for log filtering
-          schema:
-            type: string
-            format: date-time
-            example: 2025-07-25T00:00:00Z
-        - name: end
-          in: query
-          required: false
-          description: End date/time for log filtering
-          schema:
-            type: string
-            format: date-time
-            example: 2025-07-25T23:59:59Z
-        - name: limit
-          in: query
-          required: false
-          description: Maximum number of log entries to return
-          schema:
-            type: integer
-            example: 100
-      responses:
-        '200':
-          description: List of logs
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Log'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /logs/{id}:
-    get:
-      tags:
-        - Logs
-      summary: Get log by ID
-      description: Returns a single log entry by its ID.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Log ID
-          schema:
-            type: integer
-            example: 101
-      responses:
-        '200':
-          description: Log found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Log'
-        '404':
-          description: Log not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: Log not found
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /alerts:
-    get:
-      tags:
-        - Alerts
-      summary: Get alerts
-      description: Returns alerts with optional filters.
-      parameters:
-        - name: severity
-          in: query
-          required: false
-          description: Filter alerts by severity
-          schema:
-            type: string
-            example: high
-        - name: device_id
-          in: query
-          required: false
-          description: Filter alerts by device ID
-          schema:
-            type: integer
-            example: 1
-      responses:
-        '200':
-          description: List of alerts
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Alert'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /alerts/{id}:
-    get:
-      tags:
-        - Alerts
-      summary: Get alert by ID
-      description: Returns a single alert by its ID.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Alert ID
-          schema:
-            type: integer
-            example: 55
-      responses:
-        '200':
-          description: Alert found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Alert'
-        '404':
-          description: Alert not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: Alert not found
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /alerts/{id}/status:
-    patch:
-      tags:
-        - Alerts
-      summary: Update alert status
-      description: Updates the status of a specific alert.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Alert ID
-          schema:
-            type: integer
-            example: 55
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: exchange operator credentials for a session token
+      description: limited to 10 attempts per client every 15 minutes.
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateAlertStatusRequest'
-            example:
-              status: resolved
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
       responses:
-        '200':
-          description: Alert updated successfully
+        "200":
+          description: signed in
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Alert'
-        '400':
-          description: Missing or invalid status field
+                type: object
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  user: { $ref: "#/components/schemas/user" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "429":
+          description: too many attempts, try again later
+        "503":
+          description: login is disabled because ADMIN_PASSWORD is not set
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: the signed in user and when the session ends
+      responses:
+        "200":
+          description: session is valid
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/user" }
+                  expires_at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/unauthorized" }
+
+  /reports:
+    post:
+      tags: [reports]
+      summary: ingest one pipeline report
+      description: >
+        called by the orchestrator in ai-model. stores the merged report, every
+        timeline event as an audit log and every ai alert, in one transaction.
+      security:
+        - ingest: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/report_payload" }
+      responses:
+        "201":
+          description: stored
+          content:
+            application/json:
+              example: { id: 2, logs_ingested: 255, alerts_ingested: 15 }
+        "400": { $ref: "#/components/responses/bad_request" }
+        "401":
+          description: missing or wrong x-aegoria-token
+        "413":
+          description: body larger than BODY_LIMIT
+    get:
+      tags: [reports]
+      summary: list stored reports, newest first
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: one page of reports
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/page" }
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/report_row" }
+
+  /reports/{id}:
+    get:
+      tags: [reports]
+      summary: one report with its full payload
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/report_row" }
+                  - type: object
+                    properties:
+                      payload: { $ref: "#/components/schemas/report_payload" }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /logs:
+    get:
+      tags: [logs]
+      summary: search audit logs, newest first
+      parameters:
+        - { name: device, in: query, schema: { type: string, maxLength: 50 } }
+        - { name: event_type, in: query, schema: { type: string, maxLength: 100 } }
+        - { $ref: "#/components/parameters/severity" }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: report_id, in: query, schema: { type: integer } }
+        - { $ref: "#/components/parameters/q" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: one page of logs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/page" }
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/log" }
+        "400": { $ref: "#/components/responses/bad_request" }
+
+  /logs/facets:
+    get:
+      tags: [logs]
+      summary: distinct devices and event types, for filter menus
+      responses:
+        "200":
+          description: facet values with counts
+          content:
+            application/json:
               example:
-                error: Status is required
-        '404':
-          description: Alert not found
+                devices: [{ value: web-prod-01, count: 78 }]
+                event_types: [{ value: authentication, count: 191 }]
+
+  /logs/{id}:
+    get:
+      tags: [logs]
+      summary: one audit log
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: the log
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/log" }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /alerts:
+    get:
+      tags: [alerts]
+      summary: list alerts, open first, newest first
+      parameters:
+        - { $ref: "#/components/parameters/severity" }
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, acknowledged, resolved] }
+        - { name: device, in: query, schema: { type: string, maxLength: 50 } }
+        - { name: report_id, in: query, schema: { type: integer } }
+        - { $ref: "#/components/parameters/q" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: one page of alerts, plus counts per status for the other filters
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: Alert not found
-        '500':
-          $ref: '#/components/responses/InternalServerError'
+                allOf:
+                  - { $ref: "#/components/schemas/page" }
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/alert" }
+                      by_status:
+                        type: object
+                        example: { open: 12, acknowledged: 2, resolved: 1 }
+        "400": { $ref: "#/components/responses/bad_request" }
+
+  /alerts/{id}:
+    get:
+      tags: [alerts]
+      summary: one alert with its source event
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: the alert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/alert" }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /alerts/{id}/status:
+    patch:
+      tags: [alerts]
+      summary: acknowledge, resolve or reopen an alert
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [open, acknowledged, resolved] }
+      responses:
+        "200":
+          description: the updated alert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/alert" }
+        "400": { $ref: "#/components/responses/bad_request" }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /devices:
+    get:
+      tags: [devices]
+      summary: every machine seen in telemetry, with counts
+      responses:
+        "200":
+          description: devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/device" }
+
+  /devices/{id}:
+    get:
+      tags: [devices]
+      summary: one device
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, maxLength: 50 }
+      responses:
+        "200":
+          description: the device
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/device" }
+        "404": { $ref: "#/components/responses/not_found" }
 
   /dashboard/summary:
     get:
-      tags:
-        - Dashboard
-      summary: Get dashboard summary
-      description: Returns dashboard summary statistics.
+      tags: [dashboard]
+      summary: headline counts and the latest report readout
       responses:
-        '200':
-          description: Dashboard summary data
+        "200":
+          description: summary
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/DashboardSummary'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
+              example:
+                devices: 7
+                events: 255
+                events_last_day: 70
+                alerts: 15
+                open_alerts: 15
+                reports: 1
+                last_event_at: "2026-11-30T09:40:58.000Z"
+                alerts_by_severity: { medium: 15 }
+                latest_report:
+                  id: 2
+                  risk_score: 100
+                  risk_level: critical
+                  ai_classification: brute_force_attack
+                  mitre_technique: T1110
 
   /dashboard/activity:
     get:
-      tags:
-        - Dashboard
-      summary: Get dashboard activity
-      description: Returns dashboard activity data.
+      tags: [dashboard]
+      summary: events per day, ending on the day of the newest event
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 14 }
       responses:
-        '200':
-          description: Dashboard activity data
+        "200":
+          description: one row per day, gaps filled with zero
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/DashboardActivity'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
+              example: [{ day: "2026-11-30T00:00:00.000Z", total: 70, elevated: 19 }]
+        "400": { $ref: "#/components/responses/bad_request" }
 
 components:
-  schemas:
-    Device:
-      type: object
-      description: A monitored device
-      properties:
-        id:
-          type: integer
-          example: 1
-        name:
-          type: string
-          example: workstation-01
-        ip_address:
-          type: string
-          example: 192.168.1.15
-        status:
-          type: string
-          example: online
-        created_at:
-          type: string
-          format: date-time
-          example: 2025-07-25T10:30:00Z
-      additionalProperties: true
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+      description: token from /auth/login, sent as authorization bearer
+    ingest:
+      type: apiKey
+      in: header
+      name: x-aegoria-token
+      description: shared secret, AEGORIA_INGEST_TOKEN on both the api and the orchestrator
 
-    Log:
-      type: object
-      description: A system log entry
-      properties:
-        id:
-          type: integer
-          example: 101
-        device_id:
-          type: integer
-          example: 1
-        event_type:
-          type: string
-          example: login_failure
-        message:
-          type: string
-          example: Failed login attempt detected
-        timestamp:
-          type: string
-          format: date-time
-          example: 2025-07-25T10:45:00Z
-      additionalProperties: true
-
-    Alert:
-      type: object
-      description: A security alert
-      properties:
-        id:
-          type: integer
-          example: 55
-        device_id:
-          type: integer
-          example: 1
-        severity:
-          type: string
-          example: high
-        status:
-          type: string
-          example: open
-        title:
-          type: string
-          example: Suspicious login activity
-        description:
-          type: string
-          example: Multiple failed login attempts detected
-        created_at:
-          type: string
-          format: date-time
-          example: 2025-07-25T11:00:00Z
-      additionalProperties: true
-
-    DashboardSummary:
-      type: object
-      description: Summary data shown on the dashboard
-      properties:
-        total_devices:
-          type: integer
-          example: 12
-        total_logs:
-          type: integer
-          example: 1540
-        total_alerts:
-          type: integer
-          example: 27
-
-    DashboardActivity:
-      type: object
-      description: Activity data used for dashboard charts or recent activity views
-      properties:
-        activity:
-          type: array
-          items:
-            $ref: '#/components/schemas/ActivityItem'
-      additionalProperties: true
-
-    ActivityItem:
-      type: object
-      properties:
-        timestamp:
-          type: string
-          format: date-time
-          example: 2025-07-25T11:00:00Z
-        type:
-          type: string
-          example: alert
-        label:
-          type: string
-          example: High severity alert detected
-        value:
-          type: integer
-          example: 1
-      additionalProperties: true
-
-    UpdateAlertStatusRequest:
-      type: object
-      required:
-        - status
-      properties:
-        status:
-          type: string
-          example: resolved
-
-    ErrorResponse:
-      type: object
-      properties:
-        error:
-          type: string
-          example: Resource not found
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+    offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    severity:
+      name: severity
+      in: query
+      schema: { type: string, enum: [critical, high, medium, low, info] }
+    q:
+      name: q
+      in: query
+      description: free text search
+      schema: { type: string, maxLength: 120 }
 
   responses:
-    InternalServerError:
-      description: Internal server error
+    bad_request:
+      description: invalid input, the message says which field
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-          example:
-            error: Internal server error
+          example: { error: "limit must be between 1 and 500" }
+    unauthorized:
+      description: missing, expired or invalid credentials
+      content:
+        application/json:
+          example: { error: sign in required }
+    not_found:
+      description: no such record
+      content:
+        application/json:
+          example: { error: alert not found }
+
+  schemas:
+    user:
+      type: object
+      properties:
+        username: { type: string }
+        name: { type: string }
+        role: { type: string }
+
+    page:
+      type: object
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+
+    log:
+      type: object
+      properties:
+        id: { type: integer }
+        timestamp: { type: string, format: date-time }
+        device_id: { type: string, nullable: true }
+        event_type: { type: string }
+        severity: { type: string }
+        summary: { type: string }
+        report_id: { type: integer, nullable: true }
+        details: { type: object, nullable: true, additionalProperties: true }
+
+    alert:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        severity: { type: string, enum: [critical, high, medium, low, info] }
+        status: { type: string, enum: [open, acknowledged, resolved] }
+        score: { type: number, nullable: true }
+        device_id: { type: string, nullable: true }
+        report_id: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time, nullable: true }
+        details: { type: object, nullable: true, additionalProperties: true }
+
+    device:
+      type: object
+      properties:
+        id: { type: string }
+        hostname: { type: string, nullable: true }
+        os_type: { type: string }
+        last_ip: { type: string, nullable: true }
+        event_count: { type: integer }
+        high_events: { type: integer }
+        open_alerts: { type: integer }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+
+    report_row:
+      type: object
+      properties:
+        id: { type: integer }
+        report_name: { type: string }
+        generated_at: { type: string, format: date-time }
+        status: { type: string }
+        summary: { type: string }
+        risk_score: { type: integer, nullable: true }
+        risk_level: { type: string, nullable: true }
+        events_processed: { type: integer, nullable: true }
+        ai_classification: { type: string, nullable: true }
+        ai_score: { type: number, nullable: true }
+
+    report_payload:
+      type: object
+      description: >
+        the merged rust and ai report built by the orchestrator. only
+        attack_timeline.events and ai_analysis.alerts are required to be arrays
+        when present; unknown fields are kept in the stored payload.
+      additionalProperties: true
+      properties:
+        risk_score: { type: number }
+        risk_level: { type: string }
+        events_processed: { type: integer }
+        attack_timeline:
+          type: object
+          properties:
+            events:
+              type: array
+              items: { type: object, additionalProperties: true }
+        ai_analysis:
+          type: object
+          additionalProperties: true
+          properties:
+            ai_threat_classification: { type: string }
+            ai_threat_score: { type: number }
+            confidence_score: { type: number }
+            primary_mitre_technique: { type: string }
+            alerts:
+              type: array
+              items: { type: object, additionalProperties: true }
+        recommendations:
+          type: array
+          items: { type: string }

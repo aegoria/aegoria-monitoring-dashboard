@@ -1,12 +1,17 @@
 {
-  "name": "cybersec-platform-dashboard-backend",
-  "version": "1.0.0",
-  "description": "Backend API for cybersecurity monitoring dashboard",
-  "main": "backend/src/server.js",
+  "name": "aegoria-dashboard-backend",
+  "version": "2.0.0",
+  "description": "rest api and persistence for the aegoria dashboard",
+  "private": true,
   "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "db:seed": "node scripts/seed.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

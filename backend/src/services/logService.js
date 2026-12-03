@@ -1,70 +1,60 @@
-// Import database connection pool
 import db from "../db/db.js";
+import { Where } from "../lib/http.js";
 
-// Service function to fetch logs with optional filters
-export const fetchLogs = async (filters = {}) => {
-  // Arrays to build dynamic WHERE conditions and parameter values
-  const conditions = [];
-  const values = [];
+// one projection for list and detail, event_message is parsed defensively in sql
+const SELECT = `
+  SELECT l.id,
+         l.machine_id AS device_id,
+         l.event_time AS timestamp,
+         l.event_type,
+         lower(COALESCE(l.severity, 'info')) AS severity,
+         l.user_id,
+         l.report_id,
+         COALESCE(try_jsonb(l.event_message) ->> 'summary', l.event_message) AS summary,
+         try_jsonb(l.event_message) -> 'details' AS details
+  FROM audit_logs l
+`;
 
-  // Add device_id filter if provided (mapped to machine_id)
-  if (filters.device_id) {
-    values.push(filters.device_id);
-    conditions.push(`machine_id = $${values.length}`);
-  }
+const buildFilters = (filters) =>
+  new Where()
+    .add("l.machine_id = ?", filters.device)
+    .add("l.event_type = ?", filters.eventType)
+    .add("lower(l.severity) = ?", filters.severity)
+    .add("l.event_time >= ?", filters.from)
+    .add("l.event_time <= ?", filters.to)
+    .add("l.report_id = ?", filters.reportId)
+    .add(
+      "(position(lower(?) in lower(COALESCE(l.event_message, '') || ' ' || COALESCE(l.machine_id, '') || ' ' || COALESCE(l.event_type, ''))) > 0)",
+      filters.q
+    );
 
-  // Add event_type filter if provided
-  if (filters.event_type) {
-    values.push(filters.event_type);
-    conditions.push(`event_type = $${values.length}`);
-  }
-
-  // Add start timestamp filter if provided (mapped to event_time)
-  if (filters.start) {
-    values.push(filters.start);
-    conditions.push(`event_time >= $${values.length}`);
-  }
-
-  // Add end timestamp filter if provided (mapped to event_time)
-  if (filters.end) {
-    values.push(filters.end);
-    conditions.push(`event_time <= $${values.length}`);
-  }
-
-  // Base query to select log fields from audit_logs
-  let query = `
-    SELECT id, machine_id as device_id, event_time as timestamp, event_type, user_id as user_account, event_message as raw_data, event_time as created_at
-    FROM audit_logs
-  `;
-
-  // Add WHERE clause if any conditions exist
-  if (conditions.length > 0) {
-    query += ` WHERE ${conditions.join(" AND ")}`;
-  }
-
-  // Order by event_time, most recent first
-  query += ` ORDER BY event_time DESC`;
-
-  // Apply limit (default 100 if not specified)
-  const limit = Number(filters.limit) || 100;
-  values.push(limit);
-  query += ` LIMIT $${values.length}`;
-
-  // Execute query and return log entries
-  const result = await db.query(query, values);
-  return result.rows;
+export const fetchLogs = async (filters, { limit, offset }) => {
+  const where = buildFilters(filters);
+  const total = await db.query(`SELECT COUNT(*)::int AS n FROM audit_logs l ${where.sql}`, where.values);
+  const limitParam = where.next();
+  const rows = await db.query(
+    `${SELECT} ${where.sql} ORDER BY l.event_time DESC NULLS LAST, l.id DESC LIMIT ${limitParam} OFFSET $${where.values.length + 2}`,
+    [...where.values, limit, offset]
+  );
+  return { items: rows.rows, total: total.rows[0].n, limit, offset };
 };
 
-// Service function to fetch a single log entry by ID
 export const fetchLogById = async (id) => {
-  // Query to select log by ID from audit_logs
-  const query = `
-    SELECT id, machine_id as device_id, event_time as timestamp, event_type, user_id as user_account, event_message as raw_data, event_time as created_at
-    FROM audit_logs
-    WHERE id = $1
-  `;
+  const result = await db.query(`${SELECT} WHERE l.id = $1`, [id]);
+  return result.rows[0] ?? null;
+};
 
-  // Execute query and return log entry or null
-  const result = await db.query(query, [id]);
-  return result.rows[0] || null;
+// distinct values for filter controls
+export const fetchLogFacets = async () => {
+  const [types, devices] = await Promise.all([
+    db.query(
+      `SELECT event_type AS value, COUNT(*)::int AS count FROM audit_logs
+       WHERE event_type IS NOT NULL GROUP BY event_type ORDER BY count DESC LIMIT 50`
+    ),
+    db.query(
+      `SELECT machine_id AS value, COUNT(*)::int AS count FROM audit_logs
+       WHERE machine_id IS NOT NULL GROUP BY machine_id ORDER BY machine_id LIMIT 500`
+    )
+  ]);
+  return { event_types: types.rows, devices: devices.rows };
 };

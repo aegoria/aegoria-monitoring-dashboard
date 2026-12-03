@@ -1,73 +1,32 @@
-# React + TypeScript + Vite
+# frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+the aegoria console: react 19, typescript, vite. no ui framework, the whole design system is `src/styles.css`.
 
-Currently, two official plugins are available:
+## run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is currently not compatible with SWC. See [this issue](https://github.com/vitejs/vite-plugin-react/issues/428) for tracking the progress.
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev       # http://localhost:5173, /api is proxied to the backend
+npm run build     # typecheck and build to dist/
+npm run lint
+npm run preview   # serve dist/, same proxy
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+| variable | when | default |
+| :-- | :-- | :-- |
+| `AEGORIA_API_TARGET` | dev and preview, where `/api` is proxied | `http://127.0.0.1:3001` |
+| `VITE_API_URL` | build time, to call an api on another origin | `/api` |
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## structure
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| path | holds |
+| :-- | :-- |
+| `src/lib/api.ts` | fetch client, session storage, error type, sign out on 401 |
+| `src/lib/auth.tsx` | auth context, checks a stored session with the api before rendering |
+| `src/lib/useQuery.ts` | data hook with abort on change and reload, plus a debounce hook |
+| `src/lib/format.ts` | utc dates, numbers, labels, safe csv |
+| `src/lib/types.ts` | every api shape |
+| `src/components/` | shell and navigation, charts, shared ui (severity, drawer, pager, states) |
+| `src/pages/` | overview, alerts, logs, devices, reports, report detail, system, login |
+
+filters live in the url, so a filtered view can be bookmarked or shared, and the devices page links straight into a machine's logs and alerts.

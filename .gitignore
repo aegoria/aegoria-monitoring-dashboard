@@ -1,35 +1,35 @@
 # =========================
-# Node.js
+# node.js
 # =========================
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Dependency directories
+# dependency directories
 jspm_packages/
 
 # =========================
-# Environment variables
+# environment variables
 # =========================
 .env
 .env.*
 !.env.example
 
 # =========================
-# Logs
+# logs
 # =========================
 logs
 *.log
 
 # =========================
-# OS files
+# os files
 # =========================
 .DS_Store
 Thumbs.db
 
 # =========================
-# Editor folders
+# editor folders
 # =========================
 .vscode/
 .idea/
@@ -37,7 +37,7 @@ Thumbs.db
 *.swo
 
 # =========================
-# Build output
+# build output
 # =========================
 dist/
 build/
@@ -45,7 +45,7 @@ out/
 coverage/
 
 # =========================
-# Python (for your database scripts)
+# python (database scripts)
 # =========================
 __pycache__/
 *.pyc
@@ -53,19 +53,19 @@ __pycache__/
 *.pyd
 
 # =========================
-# Database
+# database
 # =========================
 *.sqlite
 *.db
 
 # =========================
-# Temporary files
+# temporary files
 # =========================
 tmp/
 temp/
 
 # =========================
-# Misc
+# misc
 # =========================
 *.bak
 *.backup
