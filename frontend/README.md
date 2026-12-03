@@ -1,32 +1,21 @@
 # frontend
 
-the aegoria console: react 19, typescript, vite. no ui framework, the whole design system is `src/styles.css`.
-
-## run
+the aegoria console, written in react and typescript and built with vite. there's no component library; all the styling is in `src/styles.css`.
 
 ```bash
 npm install
-npm run dev       # http://localhost:5173, /api is proxied to the backend
-npm run build     # typecheck and build to dist/
+npm run dev       # http://localhost:5173
+npm run build
 npm run lint
-npm run preview   # serve dist/, same proxy
+npm run preview
 ```
 
-| variable | when | default |
-| :-- | :-- | :-- |
-| `AEGORIA_API_TARGET` | dev and preview, where `/api` is proxied | `http://127.0.0.1:3001` |
-| `VITE_API_URL` | build time, to call an api on another origin | `/api` |
+the dev and preview servers forward `/api` to the backend at `http://127.0.0.1:3001`. set `AEGORIA_API_TARGET` to forward somewhere else, or set `VITE_API_URL` at build time if the built app should call an api on another address directly.
 
-## structure
+## where things are
 
-| path | holds |
-| :-- | :-- |
-| `src/lib/api.ts` | fetch client, session storage, error type, sign out on 401 |
-| `src/lib/auth.tsx` | auth context, checks a stored session with the api before rendering |
-| `src/lib/useQuery.ts` | data hook with abort on change and reload, plus a debounce hook |
-| `src/lib/format.ts` | utc dates, numbers, labels, safe csv |
-| `src/lib/types.ts` | every api shape |
-| `src/components/` | shell and navigation, charts, shared ui (severity, drawer, pager, states) |
-| `src/pages/` | overview, alerts, logs, devices, reports, report detail, system, login |
+- `src/lib/` has the api client, sign in handling, a small data loading hook, date and number formatting, and the types for every api response
+- `src/components/` has the page shell, the charts and shared pieces such as the severity label, side panel and pager
+- `src/pages/` has one file per page
 
-filters live in the url, so a filtered view can be bookmarked or shared, and the devices page links straight into a machine's logs and alerts.
+the session token is kept in session storage, so closing the tab signs you out. any 401 from the api sends you back to the sign in page.

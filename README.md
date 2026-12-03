@@ -1,188 +1,123 @@
-<div align="center">
-
-<img src="frontend/public/mark.png" width="72" alt="aegoria" />
-
 # aegoria-monitoring-dashboard
 
-**storage, api and console for [aegoria](https://github.com/aegoria)**
+the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you go through the results: risk score, alerts, raw events, devices and past reports.
 
-every pipeline report lands here, gets stored in postgres and becomes browsable as risk, alerts, logs, devices and reports.
+![overview page](docs/overview.png)
 
-![react](https://img.shields.io/badge/console-react%2019%20%2F%20vite-141412?style=flat-square&labelColor=0b0b0a)
-![typescript](https://img.shields.io/badge/typescript-strict-141412?style=flat-square&labelColor=0b0b0a)
-![express](https://img.shields.io/badge/api-express%20%2F%20node%2020-141412?style=flat-square&labelColor=0b0b0a)
-![postgres](https://img.shields.io/badge/store-postgresql-141412?style=flat-square&labelColor=0b0b0a)
-![ports](https://img.shields.io/badge/ports-3001%20%C2%B7%205173-e0623a?style=flat-square&labelColor=0b0b0a)
+## how it works
 
-<br />
+there are two parts. `backend/` is an express api on port 3001 that owns the database. `frontend/` is a react console on port 5173; in development vite forwards its `/api` requests to the backend.
 
-<img src="docs/overview.png" alt="overview page" width="100%" />
+when the [ai-model](https://github.com/aegoria/ai-model) pipeline finishes a run, it sends the merged report to `POST /reports` with a shared token. the api saves it in one transaction:
 
-</div>
+- the report itself goes into `reports`, with the full json kept for the detail page
+- each event in the report's timeline becomes a row in `audit_logs`
+- each alert from the ai service goes into `alerts`, linked back to the event that caused it
 
----
+everything else in the api is read only, apart from changing an alert's status, and requires signing in.
 
-## how it connects
+## setup
 
-```mermaid
-flowchart LR
-    orch[ai-model<br/>orchestrator] -- "post /reports<br/>x-aegoria-token" --> api
-    subgraph this repo
-        api[api :3001<br/>express] <--> db[(postgres)]
-        web[console :5173<br/>react] -- "/api proxy<br/>bearer session" --> api
-    end
-    you((analyst)) --> web
-```
-
-one report becomes three kinds of rows, in a single transaction:
-
-| from the report | stored as | shown on |
-| :-- | :-- | :-- |
-| the merged report itself | `reports` row with the full json payload | reports, overview |
-| each `attack_timeline` event | `audit_logs` row, linked to the report | logs, devices |
-| each ai alert | `alerts` row, linked to its source event and the report | alerts, overview |
-
----
-
-## quick start
-
-needs node 20+ and a running postgres. the database is created on first start if it does not exist.
+you'll need node 20 or newer and a postgres server. the api creates the database on first start if it doesn't exist yet.
 
 ```bash
-npm run setup                          # installs backend and frontend
-cp backend/.env.example backend/.env   # fill in the three secrets below
-npm run db:seed                        # optional demo data (resets every table)
-npm run dev:api                        # api on http://127.0.0.1:3001
-npm run dev:web                        # console on http://localhost:5173
+npm run setup
+cp backend/.env.example backend/.env
 ```
 
-then run the pipeline from `ai-model` to store a real report:
+open `backend/.env` and set at least `ADMIN_PASSWORD`, `AUTH_SECRET` and `AEGORIA_INGEST_TOKEN` (details below). then start both parts:
 
 ```bash
-python run_aegoria_demo.py --demo
+npm run dev:api
+npm run dev:web
 ```
 
----
+the console is at http://localhost:5173. to get data in, run the pipeline from the ai-model repo (`python run_aegoria_demo.py --demo`), or load the sample data with `npm run db:seed`. note that seeding empties every table first, including any reports you've stored.
 
 ## configuration
 
-`backend/.env`, every key is listed in [`backend/.env.example`](backend/.env.example).
+all settings live in `backend/.env`. the example file lists every one of them.
 
 | variable | default | notes |
 | :-- | :-- | :-- |
-| `PORT` / `HOST` | `3001` / `127.0.0.1` | where the api listens |
-| `CORS_ORIGINS` | `http://localhost:5173,...` | comma separated allowlist |
-| `DB_HOST` `DB_PORT` `DB_USER` `DB_PASSWORD` `DB_NAME` | `localhost` `5432` `postgres` `postgres` `monitoring_db` | postgres connection |
-| `ADMIN_USERNAME` | `admin` | operator login |
-| `ADMIN_PASSWORD` | **required** | 8+ characters, sign in stays disabled without it |
-| `AUTH_SECRET` | **required in production** | 32+ characters; a random one is used per start in development, which signs everyone out on restart |
-| `AUTH_TTL_HOURS` | `8` | session length |
-| `AEGORIA_INGEST_TOKEN` | **required for ingest** | 16+ characters, same value in `ai-model/.env` |
+| `PORT`, `HOST` | `3001`, `127.0.0.1` | where the api listens |
+| `CORS_ORIGINS` | the vite dev server | comma separated |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `5432`, `postgres`, `postgres`, `monitoring_db` | |
+| `ADMIN_USERNAME` | `admin` | |
+| `ADMIN_PASSWORD` | none | at least 8 characters. sign in is disabled until it's set |
+| `AUTH_SECRET` | random | at least 32 characters. if you leave it empty in development, a new one is generated on each start and everyone gets signed out on restart. required in production |
+| `AUTH_TTL_HOURS` | `8` | how long a session lasts |
+| `AEGORIA_INGEST_TOKEN` | none | at least 16 characters. must match the value in `ai-model/.env` |
 
-the console needs no config. in development vite proxies `/api` to `AEGORIA_API_TARGET` (default `http://127.0.0.1:3001`); for a separate deployment set `VITE_API_URL` at build time.
-
----
+the frontend needs no configuration for local use. if the api runs somewhere else, set `AEGORIA_API_TARGET` for the dev proxy, or `VITE_API_URL` when building.
 
 ## the console
 
-| page | for |
-| :-- | :-- |
-| **overview** | latest risk score and ai verdict, headline counts, 14 day activity, unresolved alerts by severity, next steps |
-| **alerts** | open, acknowledged, resolved; filter, search, csv export, a side panel to acknowledge, resolve or reopen |
-| **logs** | every event, searchable, filterable by device, type and severity, rows expand to the structured details |
-| **devices** | one row per machine with activity and open alerts, linking into its logs and alerts |
-| **reports** | every pipeline run, and a full page per report: risk, ai analysis, threats, correlations, event mix, timeline, json download |
-| **system** | api and database health, session, the pipeline's services |
+- **overview** shows the latest risk score and ai verdict, totals, activity over the last two weeks, and the open alerts.
+- **alerts** can be filtered by status, severity and text, exported as csv, and opened in a side panel to acknowledge, resolve or reopen them.
+- **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
+- **devices** lists each machine seen in the data, with links to its logs and alerts.
+- **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
+- **system** shows whether the api and database are up, plus session details.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/alerts.png" alt="alerts with the detail panel open" /></td>
-<td width="50%"><img src="docs/report.png" alt="report detail page" /></td>
-</tr>
-<tr>
-<td align="center"><sub>alerts, detail panel open</sub></td>
-<td align="center"><sub>one pipeline report</sub></td>
-</tr>
-</table>
+filters are kept in the url, so a filtered view can be bookmarked or sent to someone.
 
-### design
+| | |
+| :-: | :-: |
+| ![alerts](docs/alerts.png) | ![report](docs/report.png) |
 
-the interface follows three ideas at once:
-
-| principle | in practice |
-| :-- | :-- |
-| **swiss grid** | a 12 column grid, flush left type, one hairline between sections, numbered navigation |
-| **less, but better** | monochrome everywhere; color is spent on one thing only, severity |
-| **instrument panel** | ibm plex mono for every number, square corners, crop marks around the main readout, tick marks for levels |
-
-severity is one warm ramp, ordered by lightness, checked for colorblind separation on the dark surface, and always paired with tick marks and a text label so color is never the only cue:
-
-![info](https://img.shields.io/badge/-info-3d3b37?style=flat-square)
-![low](https://img.shields.io/badge/-low-6e4a3c?style=flat-square)
-![medium](https://img.shields.io/badge/-medium-a8553a?style=flat-square)
-![high](https://img.shields.io/badge/-high-e0623a?style=flat-square)
-![critical](https://img.shields.io/badge/-critical-ff9a6b?style=flat-square)
-
-keyboard friendly throughout (rows open with enter, the panel closes with escape), honors reduced motion, and collapses to one column on small screens.
-
----
+the interface is deliberately plain: dark, monochrome, on a fixed grid, with numbers set in a monospace font. the only colour is severity, which uses one warm scale from dim to bright. it's always shown next to tick marks and a text label, so it still reads for colour blind users and in print.
 
 ## api
 
-full description in [`backend/swagger-help.yaml`](backend/swagger-help.yaml).
+`backend/swagger-help.yaml` describes every endpoint in openapi format. in short:
 
-| method | path | auth |
-| :-: | :-- | :-- |
-| `get` | `/health` | none |
-| `post` | `/auth/login` | none, 10 tries per 15 minutes |
-| `get` | `/auth/me` | session |
-| `post` | `/reports` | ingest token |
-| `get` | `/reports`, `/reports/:id` | session |
-| `get` | `/logs`, `/logs/facets`, `/logs/:id` | session |
-| `get` | `/alerts`, `/alerts/:id` | session |
-| `patch` | `/alerts/:id/status` | session |
-| `get` | `/devices`, `/devices/:id` | session |
-| `get` | `/dashboard/summary`, `/dashboard/activity` | session |
+| method | path | access |
+| :-- | :-- | :-- |
+| get | `/health` | public |
+| post | `/auth/login` | public, 10 attempts per 15 minutes |
+| get | `/auth/me` | signed in |
+| post | `/reports` | ingest token |
+| get | `/reports`, `/reports/:id` | signed in |
+| get | `/logs`, `/logs/facets`, `/logs/:id` | signed in |
+| get | `/alerts`, `/alerts/:id` | signed in |
+| patch | `/alerts/:id/status` | signed in |
+| get | `/devices`, `/devices/:id` | signed in |
+| get | `/dashboard/summary`, `/dashboard/activity` | signed in |
 
-### hardening
+## security notes
 
-- sessions are hmac signed tokens, compared in constant time; the ingest token too
-- every query is parameterized, every input validated with a clear 400
-- server errors are logged and returned as a generic message, never a stack trace
-- strict security headers, a cors allowlist and a body size limit
-- binds to loopback by default; a dead database answers 503 instead of crashing
-- csv exports neutralize spreadsheet formulas
+sessions are signed tokens checked with constant time comparison, and the ingest token is checked the same way. queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
 
----
+there is a single operator account configured through the environment. if you need several users with different roles, that would have to be added.
 
 ## layout
 
 ```
 backend/
   src/
-    server.js        app, headers, cors, routes, shutdown
-    config.js        env parsing and checks
-    auth.js          login, sessions, ingest token
-    db/db.js         pool, database bootstrap, transactions
-    lib/http.js      validation helpers and errors
-    routes/          one file per resource
-    services/        sql per resource
-  scripts/seed.js    loads the demo data
-  swagger-help.yaml  openapi description
+    server.js      app setup and routes
+    config.js      reads and checks the environment
+    auth.js        login, sessions, ingest token
+    db/            connection pool, database creation, transactions
+    lib/           input validation and errors
+    routes/        one file per resource
+    services/      the sql behind each resource
+  scripts/seed.js
+  swagger-help.yaml
 database/
-  schema.sql         idempotent schema and migrations, applied on start
-  seed_data.sql      demo data
-  generate_seed.py   regenerates the demo data
+  schema.sql       applied automatically on start
+  seed_data.sql    sample data
+  generate_seed.py
 frontend/
   src/
-    lib/             api client, auth, data hooks, formatting, types
-    components/      shell, charts, shared ui
-    pages/           one file per page
-    styles.css       the whole design system
+    lib/           api client, auth, data loading, formatting, types
+    components/    layout, charts, shared pieces
+    pages/         one file per page
+    styles.css     all styling
+docs/              screenshots
 ```
 
----
+## credits
 
-## team
-
-jean-michel and linfeng, with database work by ansh. built during silicon days 2026, hosted by garageisep, for education and research.
+built by jean-michel and linfeng, with database work by ansh, during silicon days 2026 at garageisep.
