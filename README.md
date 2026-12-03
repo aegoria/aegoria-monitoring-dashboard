@@ -66,7 +66,7 @@ filters are kept in the url, so a filtered view can be bookmarked or sent to som
 | :-: | :-: |
 | ![alerts](docs/alerts.png) | ![report](docs/report.png) |
 
-the interface is deliberately plain: dark, monochrome, on a fixed grid, with numbers set in a monospace font. the only colour is severity, which uses one warm scale from dim to bright. it's always shown next to tick marks and a text label, so it still reads for colour blind users and in print.
+the interface is deliberately plain: dark, monochrome, on a fixed grid, with numbers set in a monospace font. the only colour is severity: a single red that gets brighter as severity rises, from a dim oxblood for low to a full signal red for critical. info stays grey. it's always shown next to tick marks and a text label, so it still reads for colour blind users and in print.
 
 ## api
 

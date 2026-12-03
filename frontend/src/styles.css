@@ -21,11 +21,10 @@
 
   /* one hue, rising intensity. validated as an ordinal ramp on --surface */
   --sev-info: #3d3b37;
-  --sev-low: #6e4a3c;
-  --sev-medium: #a8553a;
-  --sev-high: #e0623a;
-  --sev-critical: #ff9a6b;
-  --ok: #8fa98a;
+  --sev-low: #8a3530;
+  --sev-medium: #b13b33;
+  --sev-high: #d9443a;
+  --sev-critical: #ff5246;
 
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -217,11 +216,11 @@ select {
 }
 
 .dot.up {
-  background: var(--ok);
+  background: var(--ink-2);
 }
 
 .dot.down {
-  background: var(--sev-high);
+  background: var(--sev-critical);
 }
 
 .main {
@@ -885,7 +884,7 @@ code.block {
 
 .error-line {
   padding: 10px 14px;
-  border-left: 2px solid var(--sev-high);
+  border-left: 2px solid var(--sev-critical);
   background: var(--surface);
   color: var(--ink-2);
   font-size: 13px;
