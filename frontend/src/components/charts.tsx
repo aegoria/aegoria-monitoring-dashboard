@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { fmtDay, fmtNumber } from "../lib/format";
-import type { ActivityDay, Severity } from "../lib/types";
+import { fmtDateTime, fmtDay, fmtNumber } from "../lib/format";
+import type { ActivityDay, RiskPoint, Severity } from "../lib/types";
 
 const H = 180;
 const AXIS = 22;
@@ -141,6 +141,43 @@ export function DistributionBars({ data, label }: { data: [string, number][]; la
           <span className="mono num" style={{ textAlign: "right" }}>{fmtNumber(value)}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+// risk score of the last reports, oldest first. one series, so the section title names it
+export function RiskTrend({ points, onPick }: { points: RiskPoint[]; onPick: (id: number) => void }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const height = 72;
+  const x = (i: number) => (i / (points.length - 1)) * 100;
+  const y = (i: number) => height - ((points[i].risk_score ?? 0) / 100) * height;
+  const last = points.length - 1;
+  const shown = hover ?? last;
+  return (
+    <div className="chart trend" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" style={{ height }} role="img"
+        aria-label={`risk score of the last ${points.length} reports, now ${points[last].risk_score}`}>
+        {[0, 50, 100].map((t) => (
+          <line key={t} className="grid-line" x1={0} x2={100} y1={height - (t / 100) * height} y2={height - (t / 100) * height}
+            vectorEffect="non-scaling-stroke" />
+        ))}
+        <polyline points={points.map((_, i) => `${x(i)},${y(i)}`).join(" ")} fill="none" stroke="var(--ink-2)" strokeWidth={2}
+          vectorEffect="non-scaling-stroke" />
+      </svg>
+      {/* the marker is html, inside the stretched svg it would be an ellipse */}
+      <i className="trend-dot" style={{ left: `${x(shown)}%`, top: y(shown) }} />
+      <div className="trend-hits">
+        {points.map((p, i) => (
+          <button key={p.id} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+            onClick={() => onPick(p.id)} aria-label={`report ${p.id}, risk ${p.risk_score}, ${fmtDateTime(p.generated_at)}`} />
+        ))}
+      </div>
+      {hover !== null && (
+        <div className="tooltip" style={{ left: `${Math.min(88, Math.max(12, x(hover)))}%`, top: y(hover) }}>
+          <div className="row"><span className="muted">report #{points[hover].id}</span><span>{points[hover].risk_score}</span></div>
+          <div className="label" style={{ marginTop: 4 }}>{fmtDateTime(points[hover].generated_at)}</div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { DetailList, Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Segmented, Severity, Status } from "../components/ui";
+import { DetailList, Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Reasons, Segmented, Severity, Status } from "../components/ui";
 import { api } from "../lib/api";
 import { csvEscape, downloadFile, fmtDateTime, fmtScore } from "../lib/format";
 import type { Alert, AlertPage, AlertStatus } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
 const LIMIT = 50;
+const SOURCES = { ENGINE: "rust engine", RULE: "ai service rule", MODEL: "the model alone, no rule matched" };
 type StatusFilter = AlertStatus | "all";
 
 function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () => void; onChanged: (a: Alert) => void }) {
@@ -61,6 +62,18 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
         <dd className="mono">
           {alert.device_id ? <Link to={`/logs?device=${encodeURIComponent(alert.device_id)}`}>{alert.device_id}</Link> : "-"}
         </dd>
+        {alert.incident_id && (
+          <>
+            <dt>incident</dt>
+            <dd><Link to={`/incidents/${alert.incident_id}`}>{alert.incident_title}</Link></dd>
+          </>
+        )}
+        {alert.analysis?.source && (
+          <>
+            <dt>raised by</dt>
+            <dd>{SOURCES[alert.analysis.source]}</dd>
+          </>
+        )}
         {alert.report_id && (
           <>
             <dt>report</dt>
@@ -72,7 +85,26 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
       <div className="section-head"><h2>what happened</h2></div>
       <p className="prose">{alert.description ?? "no description."}</p>
 
-      <div className="section-head" style={{ marginTop: 28 }}><h2>source event</h2></div>
+      {(alert.analysis?.reasons?.length ?? 0) > 0 && (
+        <>
+          <div className="section-head" style={{ marginTop: 28 }}>
+            <h2>what the model noticed</h2>
+            <span className="label">{alert.analysis?.model_agrees ? "unusual" : "not unusual enough on its own"} / {fmtScore(alert.analysis?.anomaly_score)}</span>
+          </div>
+          <Reasons reasons={alert.analysis?.reasons} />
+        </>
+      )}
+      {(alert.analysis?.actions?.length ?? 0) > 0 && (
+        <>
+          <div className="section-head" style={{ marginTop: 28 }}><h2>what to do</h2></div>
+          <ol className="numbered">{alert.analysis?.actions?.map((a) => <li key={a}>{a}</li>)}</ol>
+        </>
+      )}
+
+      <div className="section-head" style={{ marginTop: 28 }}>
+        <h2>source event</h2>
+        {(alert.analysis?.event_count ?? 0) > 1 && <span className="label">first of {alert.analysis?.event_count}</span>}
+      </div>
       <DetailList details={alert.details} />
 
       {error && <div style={{ marginTop: 20 }}><ErrorLine message={error} /></div>}
@@ -130,7 +162,7 @@ export default function Alerts() {
     <div className="page">
       <PageHead
         title="alerts"
-        meta={list.data ? `${list.data.total} matching / sorted open first, newest first` : "loading"}
+        meta={list.data ? `${list.data.total} matching / open first, most severe first` : "loading"}
         actions={<button className="btn" onClick={exportCsv} disabled={!list.data?.total}>export csv</button>}
       />
 
@@ -153,7 +185,7 @@ export default function Alerts() {
         <input className="input grow" placeholder="search title or description" value={search}
           onChange={(e) => { setSearch(e.target.value); setOffset(0); }} aria-label="search alerts" />
         {device && (
-          <button className="chip" onClick={() => update("device", "")} style={{ background: "none", cursor: "pointer" }}>
+          <button className="chip" onClick={() => update("device", "")}>
             device {device} ×
           </button>
         )}

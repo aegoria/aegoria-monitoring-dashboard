@@ -4,6 +4,8 @@ import { badRequest, SEVERITIES } from "../lib/http.js";
 const RISK_LEVELS = ["low", "medium", "high", "critical", "unknown"];
 const MAX_TIMELINE = 20_000;
 const MAX_ALERTS = 5_000;
+const MAX_INCIDENTS = 5_000;
+const MAX_FINDINGS = 10_000;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const clip = (value, max) => (value == null ? null : String(value).slice(0, max));
@@ -12,6 +14,11 @@ const severityOf = (value) => {
   if (s === "warning") return "medium";
   return SEVERITIES.includes(s) ? s : "info";
 };
+// the engine's ids. anything that is not plainly one is treated as missing
+const keyOf = (value) => (typeof value === "string" && /^[\w-]{1,64}$/.test(value) ? value : null);
+const strings = (value, max = 100) =>
+  Array.isArray(value) ? value.filter((v) => typeof v === "string").slice(0, max).map((v) => clip(v, 200)) : [];
+const count = (value) => (Number.isFinite(Number(value)) ? Math.min(2 ** 31 - 1, Math.max(0, Math.round(Number(value)))) : 0);
 const timeOf = (value) => {
   const date = new Date(value ?? "");
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
@@ -36,6 +43,14 @@ const validate = (body) => {
   if (!Array.isArray(alerts) || alerts.length > MAX_ALERTS) {
     throw badRequest(`ai_analysis.alerts must be an array of at most ${MAX_ALERTS}`);
   }
+  const list = (value, name, max) => {
+    const items = value ?? [];
+    if (!Array.isArray(items) || items.length > max) throw badRequest(`${name} must be an array of at most ${max}`);
+    return items.filter(isObject);
+  };
+  const incidents = list(body.incidents, "incidents", MAX_INCIDENTS);
+  const findings = list(body.findings, "findings", MAX_FINDINGS);
+
   // fields the dashboard casts in sql are normalized here so a bad value can never break a query
   const ai = isObject(body.ai_analysis) ? body.ai_analysis : {};
   const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : null);
@@ -53,7 +68,15 @@ const validate = (body) => {
     }
   };
 
-  return { payload, risk: Math.round(risk), level, timeline: timeline.filter(isObject), alerts: alerts.filter(isObject) };
+  return {
+    payload,
+    risk: Math.round(risk),
+    level,
+    timeline: timeline.filter(isObject),
+    alerts: alerts.filter(isObject),
+    incidents,
+    findings
+  };
 };
 
 const toLogRow = (event) => {
@@ -65,7 +88,14 @@ const toLogRow = (event) => {
     event_type: clip(event.event_type, 50),
     severity: severityOf(event.severity)
   };
+  // only there when the engine knew them, so older rows and sparse events stay readable
+  for (const [key, max] of [["command", 1000], ["process_name", 100], ["outcome", 20], ["destination_ip", 64],
+    ["port", 10], ["mitre_technique", 20], ["raw_log", 1000]]) {
+    if (event[key] !== undefined && event[key] !== null && event[key] !== "") details[key] = clip(event[key], max);
+  }
+  if (Number(event.repeat_count) > 1) details.repeat_count = count(event.repeat_count);
   return {
+    key: keyOf(event.id),
     machine: clip(event.hostname, 50) || "aegoria-local",
     type: clip(event.event_type, 100) || "event",
     message: JSON.stringify({ summary: clip(event.description, 500) ?? "", details }),
@@ -74,86 +104,186 @@ const toLogRow = (event) => {
   };
 };
 
-const describeAlert = (alert) => {
-  const rule = alert.fired_rules?.[0];
-  const parts = [
-    `score=${Number(alert.final_score ?? 0).toFixed(2)}`,
-    alert.entity_name ? `${alert.entity_type ?? "entity"}=${alert.entity_name}` : null,
-    rule?.name ? `rule=${rule.name}` : null,
-    Array.isArray(alert.techniques) && alert.techniques.length ? `mitre=${alert.techniques.join(",")}` : null
-  ].filter(Boolean);
-  const lead = rule?.description ?? `${String(alert.source ?? "ai").toLowerCase()} detection`;
-  return clip(`${lead} (${parts.join(", ")})`, 2000);
+const toIncidentRow = (incident, findings, views) => {
+  const own = strings(incident.finding_ids, 1000).map((id) => findings.get(id)).filter(Boolean);
+  return {
+    key: keyOf(incident.id),
+    title: clip(incident.title, 300) || "incident",
+    summary: clip(incident.summary, 4000),
+    severity: severityOf(incident.severity),
+    score: Math.min(100, count(incident.score)),
+    hosts: strings(incident.hosts).map((h) => clip(h, 50)),
+    techniques: strings(incident.techniques),
+    first_seen: timeOf(incident.first_seen),
+    last_seen: timeOf(incident.last_seen),
+    event_count: count(incident.event_count),
+    payload: {
+      finding_ids: strings(incident.finding_ids, 1000),
+      tactics: strings(incident.tactics),
+      source_ips: strings(incident.source_ips),
+      users: strings(incident.users),
+      recommendations: strings(incident.recommendations),
+      // the matrix adds these counts up in sql, so they have to be numbers
+      findings: own.map((f) => ({ ...f, count: count(f.count), severity: severityOf(f.severity), event_ids: strings(f.event_ids) })),
+      ai: views.get(incident.id) ?? null
+    }
+  };
+};
+
+const saveReport = async (client, body, { payload, risk, level }) => {
+  const key = keyOf(body.report_id);
+  // a report that arrives late must not replace a newer one
+  const { rows } = await client.query(
+    `INSERT INTO reports (report_name, generated_at, status, summary, risk_score, risk_level, payload, report_key, revision)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (report_key) DO UPDATE SET
+       generated_at = EXCLUDED.generated_at, status = EXCLUDED.status, summary = EXCLUDED.summary,
+       risk_score = EXCLUDED.risk_score, risk_level = EXCLUDED.risk_level, payload = EXCLUDED.payload,
+       revision = EXCLUDED.revision, updated_at = NOW()
+     WHERE reports.revision < EXCLUDED.revision
+     RETURNING id, (xmax = 0) AS created`,
+    [
+      clip(body.report_name.trim(), 100),
+      timeOf(body.generated_at) ?? new Date().toISOString(),
+      clip(body.status ?? "complete", 50),
+      clip(body.summary, 2000),
+      risk,
+      level,
+      payload,
+      key,
+      count(body.revision)
+    ]
+  );
+  if (rows[0]) return { ...rows[0], stored: true };
+  const existing = await client.query("SELECT id FROM reports WHERE report_key = $1", [key]);
+  return { id: existing.rows[0].id, created: false, stored: false };
+};
+
+const saveEvents = async (client, reportId, timeline) => {
+  const rows = timeline.map(toLogRow);
+  if (!rows.length) return 0;
+  // unnest keeps this to a single round trip
+  const result = await client.query(
+    `INSERT INTO audit_logs (machine_id, event_type, event_message, event_time, severity, event_key, report_id)
+     SELECT m, t, msg, tm::timestamp, s, k, $7
+     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS u(m, t, msg, tm, s, k)
+     ON CONFLICT (event_key) DO NOTHING`,
+    [...["machine", "type", "message", "time", "severity", "key"].map((name) => rows.map((r) => r[name])), reportId]
+  );
+  return result.rowCount;
+};
+
+// attacks grow while they are going on, so a known incident is updated. its status is the operator's
+// and only changes when something new happens in an incident that was thought to be over
+const saveIncidents = async (client, reportId, incidents) => {
+  const reopened = [];
+  for (const i of incidents) {
+    const before = await client.query("SELECT id, status, payload -> 'finding_ids' AS findings FROM incidents WHERE incident_key = $1 FOR UPDATE", [i.key]);
+    const known = before.rows[0];
+    const grew = known && i.payload.finding_ids.some((id) => !(known.findings ?? []).includes(id));
+    const { rows } = await client.query(
+      `INSERT INTO incidents (incident_key, report_id, title, summary, severity, score, hosts, techniques,
+                              first_seen, last_seen, event_count, payload)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (incident_key) DO UPDATE SET
+         report_id = EXCLUDED.report_id, title = EXCLUDED.title, summary = EXCLUDED.summary,
+         severity = EXCLUDED.severity, score = EXCLUDED.score, hosts = EXCLUDED.hosts,
+         techniques = EXCLUDED.techniques, first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen,
+         event_count = EXCLUDED.event_count, payload = EXCLUDED.payload, updated_at = NOW()
+       RETURNING id`,
+      [i.key, reportId, i.title, i.summary, i.severity, i.score, i.hosts, i.techniques,
+        i.first_seen, i.last_seen, i.event_count, i.payload]
+    );
+    if (grew && known.status === "resolved") {
+      reopened.push(rows[0].id);
+      await client.query("UPDATE incidents SET status = 'open' WHERE id = $1", [rows[0].id]);
+      await client.query(
+        "INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'status', 'aegoria', 'resolved to open, new activity was found')",
+        [rows[0].id]
+      );
+    }
+  }
+
+  // two incidents can turn out to be one. the one that was absorbed goes away, unless someone
+  // already worked on it
+  await client.query(
+    `DELETE FROM incidents i
+     WHERE i.status = 'open' AND NOT (i.incident_key = ANY($1::text[]))
+       AND (i.payload -> 'finding_ids') ?| $2::text[]
+       AND NOT EXISTS (SELECT 1 FROM incident_notes n WHERE n.incident_id = i.id)`,
+    [incidents.map((i) => i.key), incidents.flatMap((i) => i.payload.finding_ids)]
+  );
+  return reopened.length;
+};
+
+const toAlertRow = (alert) => ({
+  key: keyOf(alert.alert_id),
+  score: Math.min(1, Math.max(0, Number(alert.final_score) || 0)),
+  title: clip(alert.title ?? alert.fired_rules?.[0]?.name ?? alert.source ?? "ai detection", 300),
+  description: clip(alert.description ?? alert.fired_rules?.[0]?.description, 2000) ?? "",
+  severity: severityOf(alert.severity),
+  time: timeOf(alert.timestamp),
+  machine: clip(alert.host, 50),
+  event: keyOf(alert.event_ids?.[0]),
+  finding: keyOf(alert.finding_id),
+  payload: JSON.stringify({
+    source: clip(alert.source, 20),
+    entity: clip(alert.entity_name, 100),
+    entity_type: clip(alert.entity_type, 20),
+    source_ip: clip(alert.source_ip, 64),
+    classification: clip(alert.classification, 80),
+    techniques: strings(alert.techniques),
+    tactics: strings(alert.tactics),
+    anomaly_score: Number(alert.anomaly_score) || 0,
+    rule_score: Number(alert.rule_score) || 0,
+    model_agrees: alert.model_agrees === true,
+    reasons: Array.isArray(alert.reasons) ? alert.reasons.filter(isObject).slice(0, 10) : [],
+    actions: strings(alert.recommended_actions, 10),
+    event_count: count(alert.event_count)
+  })
+});
+
+const saveAlerts = async (client, reportId, alerts) => {
+  // the same alert twice in one statement would make postgres refuse all of them
+  const rows = [...new Map(alerts.map(toAlertRow).map((r, n) => [r.key ?? n, r])).values()];
+  if (!rows.length) return 0;
+  const { rows: saved } = await client.query(
+    `INSERT INTO alerts (alert_key, anomaly_score, alert_type, description, severity, created_at, machine_id, payload,
+                         audit_id, incident_id, report_id, status)
+     SELECT k, sc, ti, de, sv, COALESCE(tm::timestamp, NOW()), COALESCE(m, l.machine_id), p::jsonb, l.id, i.id, $10,
+            CASE WHEN i.status IN ('resolved', 'dismissed') THEN 'resolved' ELSE 'open' END
+     FROM unnest($1::text[], $2::float8[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $11::text[])
+       AS u(k, sc, ti, de, sv, tm, m, p, ev, fi)
+     LEFT JOIN audit_logs l ON l.event_key = ev
+     LEFT JOIN LATERAL (SELECT id, status FROM incidents WHERE payload -> 'finding_ids' ? fi ORDER BY id LIMIT 1) i ON TRUE
+     ON CONFLICT (alert_key) DO UPDATE SET
+       anomaly_score = EXCLUDED.anomaly_score, alert_type = EXCLUDED.alert_type, description = EXCLUDED.description,
+       severity = EXCLUDED.severity, payload = EXCLUDED.payload, audit_id = COALESCE(EXCLUDED.audit_id, alerts.audit_id),
+       incident_id = COALESCE(EXCLUDED.incident_id, alerts.incident_id), report_id = EXCLUDED.report_id
+     RETURNING (xmax = 0) AS created`,
+    [...["key", "score", "title", "description", "severity", "time", "machine", "payload", "event"]
+      .map((name) => rows.map((r) => r[name])), reportId, rows.map((r) => r.finding)]
+  );
+  return saved.filter((r) => r.created).length;
 };
 
 export const ingestReport = async (body) => {
-  const { payload, risk, level, timeline, alerts } = validate(body);
+  const valid = validate(body);
+  const findings = new Map(valid.findings.map((f) => [f.id, f]));
+  const views = new Map(
+    (Array.isArray(body.ai_analysis?.incidents) ? body.ai_analysis.incidents : []).filter(isObject).map((v) => [v.incident_id, v])
+  );
+  const incidents = valid.incidents.map((i) => toIncidentRow(i, findings, views)).filter((i) => i.key);
 
   return db.transaction(async (client) => {
-    const report = await client.query(
-      `INSERT INTO reports (report_name, generated_at, status, summary, risk_score, risk_level, payload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [
-        clip(body.report_name.trim(), 100),
-        timeOf(body.generated_at) ?? new Date().toISOString(),
-        clip(body.status ?? "complete", 50),
-        clip(body.summary, 2000),
-        risk,
-        level,
-        payload
-      ]
-    );
-    const reportId = report.rows[0].id;
-
-    // bulk insert through unnest keeps this to a single round trip
-    const rows = timeline.map(toLogRow);
-    let logIds = [];
-    if (rows.length) {
-      const inserted = await client.query(
-        `INSERT INTO audit_logs (machine_id, event_type, event_message, event_time, severity, report_id)
-         SELECT m, t, msg, tm::timestamp, s, $6
-         FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) AS u(m, t, msg, tm, s)
-         RETURNING id`,
-        [
-          rows.map((r) => r.machine),
-          rows.map((r) => r.type),
-          rows.map((r) => r.message),
-          rows.map((r) => r.time),
-          rows.map((r) => r.severity),
-          reportId
-        ]
-      );
-      logIds = inserted.rows.map((r) => r.id);
-    }
-
-    // link each ai alert to the log line it came from: same instant and same user or host
-    const index = new Map();
-    timeline.forEach((event, i) => {
-      const at = timeOf(event.timestamp);
-      for (const who of [event.username, event.hostname]) {
-        if (at && who && logIds[i]) index.set(`${at}|${who}`, logIds[i]);
-      }
-    });
-
-    if (alerts.length) {
-      await client.query(
-        `INSERT INTO alerts (audit_id, anomaly_score, alert_type, description, severity, status, created_at, report_id)
-         SELECT a, sc, ty, de, sv, 'open', COALESCE(tm::timestamp, NOW()), $7
-         FROM unnest($1::int[], $2::float8[], $3::text[], $4::text[], $5::text[], $6::text[])
-           AS u(a, sc, ty, de, sv, tm)`,
-        [
-          alerts.map((a) => index.get(`${timeOf(a.timestamp)}|${a.entity_name}`) ?? null),
-          alerts.map((a) => Math.min(1, Math.max(0, Number(a.final_score) || 0))),
-          alerts.map((a) => clip(a.fired_rules?.[0]?.name ?? a.source ?? "ai detection", 50)),
-          alerts.map(describeAlert),
-          alerts.map((a) => severityOf(a.severity)),
-          alerts.map((a) => timeOf(a.timestamp)),
-          reportId
-        ]
-      );
-    }
-
-    return { id: reportId, logs_ingested: rows.length, alerts_ingested: alerts.length };
+    // one at a time: two reports about the same attack would otherwise lock each other's rows
+    await client.query("SELECT pg_advisory_xact_lock(7270014)");
+    const report = await saveReport(client, body, valid);
+    if (!report.stored) return { ...report, logs_ingested: 0, alerts_ingested: 0, incidents: 0 };
+    const logs = await saveEvents(client, report.id, valid.timeline);
+    const reopened = await saveIncidents(client, report.id, incidents);
+    const alerts = await saveAlerts(client, report.id, valid.alerts);
+    return { ...report, logs_ingested: logs, alerts_ingested: alerts, incidents: incidents.length, incidents_reopened: reopened };
   });
 };
 
@@ -163,6 +293,7 @@ export const fetchReports = async ({ limit, offset }) => {
             (payload ->> 'events_processed')::int AS events_processed,
             payload -> 'ai_analysis' ->> 'ai_threat_classification' AS ai_classification,
             (payload -> 'ai_analysis' ->> 'ai_threat_score')::float AS ai_score,
+            jsonb_array_length(CASE jsonb_typeof(payload -> 'incidents') WHEN 'array' THEN payload -> 'incidents' ELSE '[]' END) AS incidents,
             COUNT(*) OVER ()::int AS total
      FROM reports
      WHERE payload IS NOT NULL
@@ -180,5 +311,13 @@ export const fetchReportById = async (id) => {
      FROM reports WHERE id = $1`,
     [id]
   );
-  return result.rows[0] ?? null;
+  const report = result.rows[0];
+  if (!report) return null;
+  // the payload speaks in the engine's ids, the console links with ours
+  const { rows } = await db.query(
+    "SELECT id, incident_key, status FROM incidents WHERE incident_key = ANY($1::text[])",
+    [(Array.isArray(report.payload?.incidents) ? report.payload.incidents : []).map((i) => String(i?.id))]
+  );
+  report.incident_links = Object.fromEntries(rows.map((r) => [r.incident_key, { id: r.id, status: r.status }]));
+  return report;
 };

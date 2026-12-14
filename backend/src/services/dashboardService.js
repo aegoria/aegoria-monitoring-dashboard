@@ -10,6 +10,8 @@ export const fetchDashboardSummary = async () => {
              (SELECT MAX(event_time) FROM audit_logs) AS last_event_at,
              (SELECT COUNT(*)::int FROM alerts WHERE status = 'open') AS open_alerts,
              (SELECT COUNT(*)::int FROM alerts) AS alerts,
+             (SELECT COUNT(*)::int FROM incidents WHERE status IN ('open', 'investigating')) AS active_incidents,
+             (SELECT COUNT(*)::int FROM incidents) AS incidents,
              (SELECT COUNT(*)::int FROM reports WHERE payload IS NOT NULL) AS reports
     `),
     db.query(`
@@ -18,7 +20,7 @@ export const fetchDashboardSummary = async () => {
       GROUP BY severity
     `),
     db.query(`
-      SELECT id, report_name, generated_at, risk_score, risk_level, summary,
+      SELECT id, report_name, generated_at, status, risk_score, risk_level, summary,
              payload -> 'ai_analysis' ->> 'ai_threat_classification' AS ai_classification,
              (payload -> 'ai_analysis' ->> 'ai_threat_score')::float AS ai_score,
              (payload -> 'ai_analysis' ->> 'confidence_score')::float AS ai_confidence,
@@ -34,10 +36,18 @@ export const fetchDashboardSummary = async () => {
     `)
   ]);
 
+  const trend = await db.query(`
+    SELECT id, generated_at, risk_score, risk_level FROM (
+      SELECT id, generated_at, risk_score, risk_level FROM reports
+      WHERE payload IS NOT NULL ORDER BY generated_at DESC NULLS LAST, id DESC LIMIT 30
+    ) newest ORDER BY generated_at, id
+  `);
+
   return {
     ...totals.rows[0],
     alerts_by_severity: Object.fromEntries(severity.rows.map((r) => [r.severity, r.n])),
-    latest_report: latest.rows[0] ?? null
+    latest_report: latest.rows[0] ?? null,
+    risk_trend: trend.rows
   };
 };
 

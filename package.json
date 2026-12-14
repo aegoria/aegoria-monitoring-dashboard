@@ -1,6 +1,6 @@
 {
   "name": "aegoria-monitoring-dashboard",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "storage and visualization layer of aegoria",
   "scripts": {
@@ -8,6 +8,8 @@
     "dev:api": "npm --prefix backend run dev",
     "dev:web": "npm --prefix frontend run dev",
     "db:seed": "npm --prefix backend run db:seed",
+    "test": "npm --prefix backend test",
+    "lint": "npm --prefix frontend run lint",
     "build": "npm --prefix frontend run build"
   }
 }

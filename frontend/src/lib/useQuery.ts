@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "./api";
+import { useLive } from "./live";
 
 interface QueryState<T> {
   key: string | null;
@@ -10,12 +11,14 @@ interface QueryState<T> {
 
 type Params = Record<string, string | number | undefined | null>;
 
-// loads a resource, aborts stale requests when inputs change, exposes reload.
+// loads a resource, aborts stale requests when inputs change, reloads when the api reports a change.
+// what was loaded before stays on screen meanwhile.
 // loading is derived: the request key differs from the key of the last settled result
 export function useQuery<T>(path: string | null, params: Params = {}) {
   const [tick, setTick] = useState(0);
   const paramKey = JSON.stringify(params);
-  const requestKey = path ? `${path}?${paramKey}#${tick}` : null;
+  const { version } = useLive();
+  const requestKey = path ? `${path}?${paramKey}#${tick}.${version}` : null;
   const [state, setState] = useState<QueryState<T>>({ key: null, data: null, error: null });
 
   useEffect(() => {

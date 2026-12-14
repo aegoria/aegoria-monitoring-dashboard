@@ -58,6 +58,15 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return body as T;
 }
 
+// a response that stays open. the browser's EventSource cannot send the session token
+export async function openStream(path: string, signal: AbortSignal) {
+  const token = session.get();
+  const response = await fetch(`${BASE}${path}`, { signal, headers: { Authorization: `Bearer ${token}` } });
+  if (response.status === 401 && token) onUnauthorized();
+  if (!response.ok || !response.body) throw new ApiError(response.status, "live updates unavailable");
+  return response.body;
+}
+
 export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>(withQuery(path, query), { signal }),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),

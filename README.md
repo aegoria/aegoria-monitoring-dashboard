@@ -1,6 +1,6 @@
 # aegoria-monitoring-dashboard
 
-the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you go through the results: risk score, alerts, raw events, devices and past reports.
+the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you work through the results: incidents with their evidence, alerts, raw events, devices and past reports. it updates by itself while an attack is going on.
 
 ![overview page](docs/overview.png)
 
@@ -12,9 +12,14 @@ when the [ai-model](https://github.com/aegoria/ai-model) pipeline finishes a run
 
 - the report itself goes into `reports`, with the full json kept for the detail page
 - each event in the report's timeline becomes a row in `audit_logs`
-- each alert from the ai service goes into `alerts`, linked back to the event that caused it
+- each incident goes into `incidents`, with its findings
+- each alert from the ai service goes into `alerts`, linked to the event that caused it and to its incident
 
-everything else in the api is read only, apart from changing an alert's status, and requires signing in.
+the engine gives events, findings and incidents ids that stay the same however often a log is analyzed. they are used as keys, so a second scan of the same file adds nothing, and a live report is one row that keeps being updated. what you do with an incident is yours: new data never changes its status, with one exception. if an incident you resolved gets new findings, it opens again.
+
+after each change the api tells every open console over `GET /live`, and the console reloads what it is showing. the message only says that something changed, so no data goes that way.
+
+everything else requires signing in, and can only be read, apart from changing a status and adding a note.
 
 ## setup
 
@@ -48,22 +53,27 @@ all settings live in `backend/.env`. the example file lists every one of them.
 | `AUTH_SECRET` | random | at least 32 characters. if you leave it empty in development, a new one is generated on each start and everyone gets signed out on restart. required in production |
 | `AUTH_TTL_HOURS` | `8` | how long a session lasts |
 | `AEGORIA_INGEST_TOKEN` | none | at least 16 characters. must match the value in `ai-model/.env` |
+| `AEGORIA_RUST_URL`, `AEGORIA_AI_URL` | ports 3000 and 5001 on localhost | where the system page looks for the other services |
+| `BODY_LIMIT` | `32mb` | largest report accepted |
 
 the frontend needs no configuration for local use. if the api runs somewhere else, set `AEGORIA_API_TARGET` for the dev proxy, or `VITE_API_URL` when building.
 
 ## the console
 
-- **overview** shows the latest risk score and ai verdict, totals, activity over the last two weeks, and the open alerts.
-- **alerts** can be filtered by status, severity and text, exported as csv, and opened in a side panel to acknowledge, resolve or reopen them.
+- **overview** shows the latest risk score and how it developed, the ai verdict, activity over the last two weeks, and the active incidents.
+- **incidents** is where the work happens. each one is a whole attack: how far it got, what happened when, the log lines that prove it, what to do, and what the ai model thinks. take it on, write notes, and resolve or dismiss it. resolving closes its alerts too.
+- **alerts** are the single findings, plus events only the ai model objected to, with its reasons. filter them, export them as csv, or open one in a side panel.
+- **techniques** sorts everything found into the stages of the mitre att&ck matrix.
 - **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
 - **devices** lists each machine seen in the data, with links to its logs and alerts.
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
-- **system** shows whether the api and database are up, plus session details.
+- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks.
 
-filters are kept in the url, so a filtered view can be bookmarked or sent to someone.
+press `/` or ctrl k anywhere to search incidents, alerts, devices and addresses. filters are kept in the url, so a filtered view can be bookmarked or sent to someone.
 
 | | |
 | :-: | :-: |
+| ![incident](docs/incident.png) | ![techniques](docs/techniques.png) |
 | ![alerts](docs/alerts.png) | ![report](docs/report.png) |
 
 the interface is deliberately plain: dark, monochrome, on a fixed grid, with numbers set in a monospace font. the only colour is severity: a single red that gets brighter as severity rises, from a dim oxblood for low to a full signal red for critical. info stays grey. it's always shown next to tick marks and a text label, so it still reads for colour blind users and in print.
@@ -83,28 +93,49 @@ the interface is deliberately plain: dark, monochrome, on a fixed grid, with num
 | get | `/alerts`, `/alerts/:id` | signed in |
 | patch | `/alerts/:id/status` | signed in |
 | get | `/devices`, `/devices/:id` | signed in |
+| get | `/incidents`, `/incidents/:id` | signed in |
+| patch | `/incidents/:id/status` | signed in |
+| post | `/incidents/:id/notes` | signed in |
 | get | `/dashboard/summary`, `/dashboard/activity` | signed in |
+| get | `/attack`, `/search?q=`, `/system` | signed in |
+| get | `/live` | signed in, server sent events |
 
 ## security notes
 
-sessions are signed tokens checked with constant time comparison, and the ingest token is checked the same way. queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
+sessions are signed tokens checked with constant time comparison, and the ingest token is checked the same way, before anything of the report is read. queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
 
 there is a single operator account configured through the environment. if you need several users with different roles, that would have to be added.
+
+## tests
+
+```bash
+npm test          # the api, against a real postgres
+npm run lint
+npm run build
+```
+
+the api tests create a database called `aegoria_test` on the server from your `DB_` settings, and drop it again on the next run. they never touch the database named in `DB_NAME`.
+
+## docker
+
+`docker build --target api .` and `docker build --target web .` build the two halves. to run them together with everything else, use the compose file in the [organization repo](https://github.com/aegoria/.github).
 
 ## layout
 
 ```
 backend/
   src/
-    server.js      app setup and routes
+    app.js         middleware and routes
+    server.js      starts and stops the app
     config.js      reads and checks the environment
     auth.js        login, sessions, ingest token
     db/            connection pool, database creation, transactions
-    lib/           input validation and errors
+    lib/           input validation, errors, live updates
     routes/        one file per resource
     services/      the sql behind each resource
   scripts/seed.js
   swagger-help.yaml
+  test/
 database/
   schema.sql       applied automatically on start
   seed_data.sql    sample data

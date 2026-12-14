@@ -3,17 +3,21 @@ import { NavLink, Outlet } from "react-router-dom";
 
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { connectLive, useLive } from "../lib/live";
 import { useQuery } from "../lib/useQuery";
 import type { Summary } from "../lib/types";
+import Palette from "./Palette";
 
 const NAV = [
   { to: "/", label: "overview" },
-  { to: "/alerts", label: "alerts", badge: true },
+  { to: "/incidents", label: "incidents", count: "active_incidents" },
+  { to: "/alerts", label: "alerts", count: "open_alerts" },
+  { to: "/attack", label: "techniques" },
   { to: "/logs", label: "logs" },
   { to: "/devices", label: "devices" },
   { to: "/reports", label: "reports" },
   { to: "/system", label: "system" }
-];
+] as const satisfies readonly { to: string; label: string; count?: keyof Summary }[];
 
 type Health = "up" | "down" | "checking";
 
@@ -41,7 +45,23 @@ export default function Shell() {
   const { user, signOut } = useAuth();
   const health = useHealth();
   const summary = useQuery<Summary>("/dashboard/summary");
-  const openAlerts = summary.data?.open_alerts ?? 0;
+  const live = useLive();
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => connectLive(), []);
+
+  // ctrl k anywhere, or a slash outside of text fields
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
+      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="shell">
@@ -54,17 +74,28 @@ export default function Shell() {
           </div>
         </div>
 
+        <button className="rail-search" onClick={() => setSearching(true)} aria-label="search">
+          <span>search</span>
+          <kbd>/</kbd>
+        </button>
+
         <nav className="nav" aria-label="primary">
           {NAV.map((item, i) => (
             <NavLink key={item.to} to={item.to} end={item.to === "/"}>
               <span className="idx">{String(i + 1).padStart(2, "0")}</span>
               <span>{item.label}</span>
-              {item.badge && openAlerts > 0 && <span className="count">{openAlerts}</span>}
+              {"count" in item && (summary.data?.[item.count] ?? 0) > 0 && (
+                <span className="count">{summary.data?.[item.count]}</span>
+              )}
             </NavLink>
           ))}
         </nav>
 
         <div className="rail-foot">
+          <div className="status-line" title="pages update by themselves while this is on">
+            <span className={`dot ${live.connected ? "live" : ""}`} />
+            <span className="label">{live.connected ? "live" : "reconnecting"}</span>
+          </div>
           <div className="status-line">
             <span className={`dot ${health.api}`} />
             <span className="label">api {health.api}</span>
@@ -86,6 +117,8 @@ export default function Shell() {
       <main className="main">
         <Outlet />
       </main>
+
+      {searching && <Palette pages={NAV} onClose={() => setSearching(false)} />}
     </div>
   );
 }

@@ -52,6 +52,7 @@ export default function Devices() {
                 <th>last ip</th>
                 <th className="num">events</th>
                 <th className="num">high or critical</th>
+                <th className="num">incidents</th>
                 <th className="num">open alerts</th>
                 <th>last seen (utc)</th>
               </tr>
@@ -67,6 +68,15 @@ export default function Devices() {
                   <td className="mono">{d.last_ip ?? "-"}</td>
                   <td className="mono num">{fmtNumber(d.event_count)}</td>
                   <td className="mono num">{fmtNumber(d.high_events)}</td>
+                  <td className="mono num" onClick={(e) => e.stopPropagation()}>
+                    {d.active_incidents > 0 ? (
+                      <Link to={`/incidents?device=${encodeURIComponent(d.id)}`} style={{ color: "var(--sev-high)" }}>
+                        {d.active_incidents}
+                      </Link>
+                    ) : (
+                      <span className="faint">0</span>
+                    )}
+                  </td>
                   <td className="mono num" onClick={(e) => e.stopPropagation()}>
                     {d.open_alerts > 0 ? (
                       <Link to={`/alerts?device=${encodeURIComponent(d.id)}`} style={{ color: "var(--sev-high)" }}>

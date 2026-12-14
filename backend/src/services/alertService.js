@@ -13,18 +13,26 @@ const SELECT = `
          a.updated_at,
          a.audit_id,
          a.report_id,
-         l.machine_id AS device_id,
+         a.incident_id,
+         i.title AS incident_title,
+         a.payload AS analysis,
+         COALESCE(a.machine_id, l.machine_id) AS device_id,
          try_jsonb(l.event_message) -> 'details' AS details
   FROM alerts a
   LEFT JOIN audit_logs l ON l.id = a.audit_id
+  LEFT JOIN incidents i ON i.id = a.incident_id
 `;
 
 const buildFilters = (filters) =>
   new Where()
     .add("a.severity = ?", filters.severity)
     .add("a.status = ?", filters.status)
-    .add("l.machine_id = ?", filters.device)
-    .add("a.report_id = ?", filters.reportId)
+    .add("COALESCE(a.machine_id, l.machine_id) = ?", filters.device)
+    .add(
+      `(a.report_id = ? OR a.alert_key IN (
+         SELECT e ->> 'alert_id' FROM reports r, jsonb_array_elements(r.payload #> '{ai_analysis,alerts}') e WHERE r.id = ?))`,
+      filters.reportId
+    )
     .add(
       "(position(lower(?) in lower(COALESCE(a.description, '') || ' ' || COALESCE(a.alert_type, ''))) > 0)",
       filters.q
@@ -40,6 +48,7 @@ export const fetchAlerts = async (filters, { limit, offset }) => {
   const rows = await db.query(
     `${SELECT} ${where.sql}
      ORDER BY CASE a.status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,
+              array_position(ARRAY['critical', 'high', 'medium', 'low', 'info'], a.severity::text),
               a.created_at DESC NULLS LAST, a.id DESC
      LIMIT ${where.next()} OFFSET $${where.values.length + 2}`,
     [...where.values, limit, offset]

@@ -40,6 +40,7 @@ export default function Reports() {
                   <th>level</th>
                   <th>ai verdict</th>
                   <th className="num">ai score</th>
+                  <th className="num">incidents</th>
                   <th className="num">events</th>
                 </tr>
               </thead>
@@ -48,12 +49,13 @@ export default function Reports() {
                   <tr key={r.id} className="clickable" tabIndex={0}
                     onClick={() => navigate(`/reports/${r.id}`)}
                     onKeyDown={(e) => e.key === "Enter" && navigate(`/reports/${r.id}`)}>
-                    <td className="mono" style={{ color: "var(--ink)" }}>#{r.id} <span className="faint">{r.report_name}</span></td>
+                    <td className="mono" style={{ color: "var(--ink)" }}>#{r.id} <span className="faint">{r.report_name}</span>{r.status === "live" && <span className="chip live">live</span>}</td>
                     <td className="mono muted">{fmtDateTime(r.generated_at)}</td>
                     <td className="mono num" style={{ fontSize: 16 }}>{r.risk_score ?? "-"}</td>
                     <td><Severity level={r.risk_level} /></td>
                     <td>{humanize(r.ai_classification)}</td>
                     <td className="mono num">{fmtScore(r.ai_score)}</td>
+                    <td className="mono num">{fmtNumber(r.incidents)}</td>
                     <td className="mono num">{fmtNumber(r.events_processed)}</td>
                   </tr>
                 ))}
