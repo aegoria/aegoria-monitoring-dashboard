@@ -4,7 +4,10 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import Shell from "./components/Shell";
 import { AuthProvider, useAuth } from "./lib/auth";
 import Alerts from "./pages/Alerts";
+import Attack from "./pages/Attack";
 import Devices from "./pages/Devices";
+import IncidentDetail from "./pages/IncidentDetail";
+import Incidents from "./pages/Incidents";
 import Login from "./pages/Login";
 import Logs from "./pages/Logs";
 import Overview from "./pages/Overview";
@@ -35,6 +38,9 @@ export default function App() {
             }
           >
             <Route index element={<Overview />} />
+            <Route path="incidents" element={<Incidents />} />
+            <Route path="incidents/:id" element={<IncidentDetail />} />
+            <Route path="attack" element={<Attack />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="logs" element={<Logs />} />
             <Route path="devices" element={<Devices />} />

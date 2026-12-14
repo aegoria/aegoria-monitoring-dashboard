@@ -1,6 +1,6 @@
 {
   "name": "aegoria-dashboard-backend",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "rest api and persistence for the aegoria dashboard",
   "private": true,
   "type": "module",
@@ -11,7 +11,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "db:seed": "node scripts/seed.js"
+    "db:seed": "node scripts/seed.js",
+    "test": "node --test --test-concurrency=1 test/"
   },
   "dependencies": {
     "cors": "^2.8.5",

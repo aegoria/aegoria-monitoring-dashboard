@@ -3,7 +3,7 @@
 openapi: 3.0.3
 info:
   title: aegoria dashboard api
-  version: 2.0.0
+  version: 3.0.0
   description: >
     storage, auth and read api behind the aegoria console. the pipeline orchestrator
     posts reports with a shared ingest token, analysts read everything else with a
@@ -19,7 +19,9 @@ tags:
   - name: reports
   - name: logs
   - name: alerts
+  - name: incidents
   - name: devices
+  - name: system
   - name: dashboard
 
 security:
@@ -364,6 +366,104 @@ paths:
             application/json:
               example: [{ day: "2026-11-30T00:00:00.000Z", total: 70, elevated: 19 }]
         "400": { $ref: "#/components/responses/bad_request" }
+
+  /incidents:
+    get:
+      tags: [incidents]
+      summary: incidents, the ones that need work first
+      parameters:
+        - { name: status, in: query, description: active means open or investigating, schema: { type: string, enum: [active, open, investigating, resolved, dismissed] } }
+        - { name: severity, in: query, schema: { type: string, enum: [critical, high, medium, low, info] } }
+        - { name: technique, in: query, description: an att&ck id. T1110 also finds T1110.001, schema: { type: string } }
+        - { name: device, in: query, schema: { type: string } }
+        - { name: q, in: query, description: text in the title, summary, addresses or users, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200": { description: "items, total, limit, offset and by_status" }
+
+  /incidents/{id}:
+    get:
+      tags: [incidents]
+      summary: one incident with its findings, events, alerts and notes
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: the incident }
+        "404": { description: no such incident }
+
+  /incidents/{id}/status:
+    patch:
+      tags: [incidents]
+      summary: change the status. resolving or dismissing also resolves its alerts
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [open, investigating, resolved, dismissed] }
+      responses:
+        "200": { description: the updated incident }
+        "404": { description: no such incident }
+
+  /incidents/{id}/notes:
+    post:
+      tags: [incidents]
+      summary: add a note
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 4000 }
+      responses:
+        "201": { description: the incident with the new note }
+        "404": { description: no such incident }
+
+  /attack:
+    get:
+      tags: [incidents]
+      summary: every att&ck technique seen, with the number of incidents and events
+      responses:
+        "200": { description: a list of techniques }
+
+  /search:
+    get:
+      tags: [system]
+      summary: a few matching incidents, devices and alerts
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "a list of kind, id, title and hint" }
+
+  /system:
+    get:
+      tags: [system]
+      summary: state of the database, the rust engine and the ai service
+      responses:
+        "200": { description: always 200, a service that is down has up set to false }
+
+  /live:
+    get:
+      tags: [system]
+      summary: server sent events, one whenever something changed
+      description: event names are hello, report, incident and alert. ends when the session does.
+      responses:
+        "200":
+          description: a stream that stays open
+          content:
+            text/event-stream:
+              example: "event: report\ndata: {\"report_id\":4}\n\n"
 
 components:
   securitySchemes:

@@ -94,6 +94,11 @@ select {
   text-transform: lowercase;
 }
 
+/* names that are written in capitals everywhere else, like T1110 */
+.label.exact {
+  text-transform: none;
+}
+
 .muted {
   color: var(--ink-3);
 }
@@ -217,6 +222,11 @@ select {
 
 .dot.up {
   background: var(--ink-2);
+}
+
+.dot.live {
+  background: var(--ink);
+  animation: pulse 2.4s ease-in-out infinite;
 }
 
 .dot.down {
@@ -437,6 +447,21 @@ select {
   vertical-align: 1px;
 }
 
+.status[data-status="investigating"] {
+  color: var(--ink);
+}
+
+.status[data-status="investigating"]::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-right: 8px;
+  border: 1px solid var(--sev-high);
+  vertical-align: 1px;
+}
+
+.status[data-status="dismissed"],
 .status[data-status="resolved"] {
   color: var(--ink-4);
   text-decoration: line-through;
@@ -479,7 +504,9 @@ td.num {
   font-variant-numeric: tabular-nums;
 }
 
-td.mono {
+td.mono,
+.finding .mono {
+  white-space: nowrap;
   font-size: 13px;
   color: var(--ink-2);
 }
@@ -816,7 +843,7 @@ td.truncate {
   border-bottom: 1px solid var(--line);
 }
 
-.drawer h2 {
+.drawer header h2 {
   margin: 10px 0 0;
   font: 300 26px/1.15 var(--sans);
   letter-spacing: -0.01em;
@@ -847,6 +874,328 @@ td.truncate {
 .prose {
   color: var(--ink-2);
   line-height: 1.65;
+}
+
+/* incidents -------------------------------------------------------------- */
+
+.sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+td .sub.truncate {
+  max-width: 560px;
+}
+
+tr.tall td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.section.tight {
+  margin-top: 36px;
+}
+
+.list-item {
+  display: block;
+}
+
+.kv a:hover,
+.evidence a,
+td a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* stages of an attack, left to right. reached ones light up */
+.chain {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 2px;
+}
+
+.chain > div {
+  padding-top: 8px;
+  border-top: 8px solid var(--raised);
+  font: 400 11px/1.35 var(--mono);
+  color: var(--ink-4);
+  hyphens: auto;
+}
+
+.chain > div[data-hit="true"] {
+  border-color: var(--sev-high);
+  color: var(--ink);
+}
+
+.chain.compact > div {
+  padding: 0;
+  border-top-width: 10px;
+}
+
+.lanes {
+  display: grid;
+}
+
+.lanes button {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 3fr;
+  align-items: center;
+  gap: 18px;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.lanes button:hover {
+  color: var(--ink);
+}
+
+.lane {
+  position: relative;
+  height: 10px;
+  margin-right: 4px;
+  background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
+}
+
+.lane i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+}
+
+.lane-axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 0 calc(40% + 11px);
+}
+
+.findings,
+.notes,
+.evidence ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finding {
+  display: grid;
+  grid-template-columns: 140px 90px 1fr auto 80px;
+  align-items: baseline;
+  gap: 18px;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finding:hover,
+.finding[aria-expanded="true"] {
+  background: var(--surface);
+}
+
+.evidence {
+  padding: 4px 14px 22px 172px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.evidence li {
+  padding: 5px 0;
+  font: 400 12px/1.5 var(--mono);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.evidence .btn {
+  margin-top: 10px;
+}
+
+.notes li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.notes p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes li[data-kind="status"] p {
+  color: var(--ink-3);
+}
+
+textarea.input {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 18px 0 8px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+button.chip {
+  background: none;
+  cursor: pointer;
+}
+
+.chip.live {
+  margin-left: 10px;
+  color: var(--ink);
+  border-color: var(--sev-high);
+}
+
+/* technique matrix: the stages again, with what was seen in each */
+.matrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 36px var(--gutter);
+}
+
+.matrix h2 {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-strong);
+  font: 500 12px/1 var(--mono);
+  color: var(--ink-2);
+}
+
+.matrix section p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.matrix a {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 2px;
+  padding: 14px;
+  background: var(--surface);
+  border-left: 2px solid transparent;
+}
+
+.matrix a[data-active="true"] {
+  border-color: var(--sev-high);
+}
+
+.matrix a:hover {
+  background: var(--raised);
+}
+
+.matrix strong {
+  font-weight: 400;
+}
+
+/* risk trend: the number beside it is the hero, this is its history */
+.trend-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+
+.trend-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.trend-hits button {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* search ----------------------------------------------------------------- */
+
+.rail-search {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 34px;
+  margin: 0 24px 20px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--line-strong);
+  background: none;
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.rail-search:hover {
+  border-color: var(--ink-3);
+}
+
+kbd {
+  font: 400 11px/1 var(--mono);
+  color: var(--ink-4);
+}
+
+.palette {
+  position: fixed;
+  z-index: 21;
+  top: 16vh;
+  left: 50%;
+  width: min(620px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+}
+
+.palette input {
+  width: 100%;
+  height: 54px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  background: none;
+  font-size: 16px;
+}
+
+.palette ul {
+  max-height: 50vh;
+  margin: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette li {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+
+.palette li[aria-selected="true"] {
+  background: var(--raised);
+  box-shadow: inset 2px 0 0 var(--ink);
 }
 
 /* states ---------------------------------------------------------------- */
@@ -976,6 +1325,10 @@ code.block {
   from { transform: translateX(24px); opacity: 0; }
 }
 
+@keyframes pulse {
+  50% { opacity: 0.3; }
+}
+
 @keyframes shimmer {
   to { background-position: -200% 0; }
 }
@@ -1003,7 +1356,15 @@ code.block {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .rail { flex-direction: row; align-items: center; padding: 12px 0; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .brand { padding: 0 16px; }
-  .brand span, .rail-foot, .nav a .idx { display: none; }
+  .brand span, .rail-foot, .rail-search kbd, .nav a .idx { display: none; }
+  .rail-search { margin: 0 8px; }
+  .finding { grid-template-columns: 1fr auto; gap: 8px; }
+  .finding > :nth-child(3) { grid-column: 1 / -1; }
+  .evidence { padding-left: 14px; }
+  .lanes button { grid-template-columns: 1fr; gap: 6px; }
+  .lane-axis { margin-left: 0; }
+  .segmented { max-width: 100%; overflow-x: auto; }
+  .chain:not(.compact) { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
   .nav { flex-direction: row; }
   .nav a { grid-template-columns: auto auto; gap: 6px; padding: 8px 12px; }
   .nav a.active::before { top: auto; bottom: -12px; left: 12px; right: 12px; width: auto; height: 2px; }

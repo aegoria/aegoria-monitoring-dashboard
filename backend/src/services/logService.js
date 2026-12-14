@@ -22,7 +22,12 @@ const buildFilters = (filters) =>
     .add("lower(l.severity) = ?", filters.severity)
     .add("l.event_time >= ?", filters.from)
     .add("l.event_time <= ?", filters.to)
-    .add("l.report_id = ?", filters.reportId)
+    // a second scan of the same log finds the same events, which are stored once, under the first report
+    .add(
+      `(l.report_id = ? OR l.event_key IN (
+         SELECT e ->> 'id' FROM reports r, jsonb_array_elements(r.payload #> '{attack_timeline,events}') e WHERE r.id = ?))`,
+      filters.reportId
+    )
     .add(
       "(position(lower(?) in lower(COALESCE(l.event_message, '') || ' ' || COALESCE(l.machine_id, '') || ' ' || COALESCE(l.event_type, ''))) > 0)",
       filters.q

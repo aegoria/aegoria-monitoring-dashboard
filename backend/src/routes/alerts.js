@@ -12,6 +12,7 @@ import {
   parseText,
   SEVERITIES
 } from "../lib/http.js";
+import { publish } from "../lib/live.js";
 
 const router = express.Router();
 
@@ -46,6 +47,7 @@ router.patch(
     if (!status) throw badRequest("status is required");
     const alert = await changeAlertStatus(id, status);
     if (!alert) throw notFound("alert");
+    publish("alert", { alert_id: id });
     res.json(alert);
   })
 );

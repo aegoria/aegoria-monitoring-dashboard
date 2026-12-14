@@ -45,7 +45,12 @@ const config = {
     ttlSeconds: int(env.AUTH_TTL_HOURS, 8) * 3600
   },
   ingestToken: env.AEGORIA_INGEST_TOKEN || "",
-  bodyLimit: env.BODY_LIMIT || "5mb"
+  // only for signed ingest requests. a full report holds up to 20,000 events
+  bodyLimit: env.BODY_LIMIT || "32mb",
+  services: {
+    engine: (env.AEGORIA_RUST_URL || "http://localhost:3000").replace(/\/+$/, ""),
+    ai: (env.AEGORIA_AI_URL || "http://localhost:5001").replace(/\/+$/, "")
+  }
 };
 
 if (config.auth.password.length < 8) {

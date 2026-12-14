@@ -83,3 +83,4 @@ export class Where {
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 export const ALERT_STATUSES = ["open", "acknowledged", "resolved"];
+export const INCIDENT_STATUSES = ["open", "investigating", "resolved", "dismissed"];

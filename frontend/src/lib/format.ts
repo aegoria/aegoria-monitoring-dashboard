@@ -45,6 +45,18 @@ export const fmtScore = (value: number | null | undefined, digits = 2) =>
 export const humanize = (value: string | null | undefined) =>
   value ? value.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase() : "-";
 
+// 45 s, 12 min, 3.5 h. for how long something went on
+export const fmtSpan = (from: string | null | undefined, to: string | null | undefined) => {
+  const start = toDate(from);
+  const end = toDate(to);
+  if (!start || !end) return "-";
+  const seconds = Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000));
+  if (seconds < 120) return `${seconds} s`;
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 172800) return `${(seconds / 3600).toFixed(1)} h`;
+  return `${Math.round(seconds / 86400)} d`;
+};
+
 // rust serializes enum names without separators, spell the known ones out
 const EVENT_NAMES: Record<string, string> = {
   processexecution: "process execution",

@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 
 import { DistributionBars } from "../components/charts";
-import { ErrorLine, Loading, PageHead, Section, Severity } from "../components/ui";
+import { ErrorLine, Loading, PageHead, Section, Severity, Status } from "../components/ui";
 import { downloadFile, eventName, fmtDateTime, fmtNumber, fmtScore, humanize } from "../lib/format";
 import type { ReportDetail as Report } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
@@ -85,6 +85,29 @@ export default function ReportDetail() {
               </Section>
             </div>
           </div>
+
+          {(p.incidents ?? []).length > 0 && (
+            <Section title="incidents" aside={`${p.incidents!.length} in this report`} className="section">
+              <div className="table-wrap" style={{ borderTop: 0 }}>
+                <table>
+                  <tbody>
+                    {p.incidents!.map((i) => {
+                      const link = r.incident_links[i.id];
+                      return (
+                        <tr key={i.id}>
+                          <td style={{ width: 120 }}><Severity level={i.severity} /></td>
+                          <td className="mono num" style={{ width: 60 }}>{i.score}</td>
+                          <td>{link ? <Link to={`/incidents/${link.id}`}>{i.title}</Link> : i.title}</td>
+                          <td className="mono muted" style={{ width: 170 }}>{fmtDateTime(i.first_seen)}</td>
+                          <td style={{ width: 130 }}>{link ? <Status status={link.status} /> : <span className="faint">merged</span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          )}
 
           <div className="grid section">
             <Section title="detected threats" className="span-5">

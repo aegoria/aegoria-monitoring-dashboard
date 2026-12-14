@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { eventName } from "../lib/format";
-import type { AlertStatus, Severity as SeverityLevel } from "../lib/types";
+import type { AlertStatus, IncidentStatus, Reason, Severity as SeverityLevel } from "../lib/types";
 
 export function Severity({ level }: { level: SeverityLevel | string | null }) {
   const value = (level ?? "info").toLowerCase();
@@ -18,11 +18,25 @@ export function Severity({ level }: { level: SeverityLevel | string | null }) {
   );
 }
 
-export function Status({ status }: { status: AlertStatus }) {
+export function Status({ status }: { status: AlertStatus | IncidentStatus }) {
   return (
     <span className="status" data-status={status}>
       {status}
     </span>
+  );
+}
+
+// why the model found something unusual, in its own words
+export function Reasons({ reasons }: { reasons: Reason[] | undefined }) {
+  if (!reasons?.length) return null;
+  return (
+    <div className="chips">
+      {reasons.map((r) => (
+        <span key={r.feature} className="chip" title={`${r.deviation} times the usual variation, ${r.direction} than normal`}>
+          {r.feature} <span className="faint">{r.deviation >= 10 ? "10+" : r.deviation.toFixed(1)}x</span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -202,14 +216,18 @@ const DETAIL_ORDER = [
   "os_version",
   "event_type",
   "process_name",
+  "command",
   "command_line",
+  "outcome",
   "file_path",
   "mitre_technique",
   "mitre_tactic",
   "detection_rule",
   "model_source",
   "anomaly_score",
-  "source"
+  "source",
+  "repeat_count",
+  "raw_log"
 ];
 
 export function DetailList({ details }: { details: Record<string, unknown> | null }) {
@@ -225,7 +243,7 @@ export function DetailList({ details }: { details: Record<string, unknown> | nul
       {entries.map(([key, value]) => (
         <div key={key} style={{ display: "contents" }}>
           <dt>{key.replace(/_/g, " ")}</dt>
-          <dd className={typeof value === "number" || key.includes("ip") ? "mono" : undefined}>{key === "event_type" ? eventName(String(value)) : String(value)}</dd>
+          <dd className={typeof value === "number" || key.includes("ip") || key === "command" || key === "raw_log" ? "mono" : undefined}>{key === "event_type" ? eventName(String(value)) : String(value)}</dd>
         </div>
       ))}
     </dl>

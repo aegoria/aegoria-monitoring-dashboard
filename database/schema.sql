@@ -1,5 +1,8 @@
 -- aegoria dashboard schema. safe to run on every start: everything is idempotent.
 
+-- two api processes starting together wait for each other here instead of colliding below
+SELECT pg_advisory_xact_lock(7270013);
+
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username VARCHAR(50),
@@ -81,3 +84,56 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_report ON audit_logs (report_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts (status);
 CREATE INDEX IF NOT EXISTS idx_reports_generated ON reports (generated_at DESC);
+
+-- incidents: related findings of the rust engine, with the operator's progress on them.
+-- *_key columns hold the engine's own ids, which stay the same however often a log is analyzed.
+-- they are what keeps a live report, or a second scan of the same file, from storing things twice
+
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS report_key VARCHAR(64);
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS event_key VARCHAR(64);
+
+CREATE TABLE IF NOT EXISTS incidents (
+    id SERIAL PRIMARY KEY,
+    incident_key VARCHAR(64) NOT NULL UNIQUE,
+    report_id INT REFERENCES reports(id) ON DELETE SET NULL,
+    title VARCHAR(300) NOT NULL,
+    summary TEXT,
+    severity VARCHAR(20) NOT NULL,
+    score INT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'investigating', 'resolved', 'dismissed')),
+    hosts TEXT[] NOT NULL DEFAULT '{}',
+    techniques TEXT[] NOT NULL DEFAULT '{}',
+    first_seen TIMESTAMP,
+    last_seen TIMESTAMP,
+    event_count INT NOT NULL DEFAULT 0,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- what was done about an incident, by whom and when. never edited, only added to
+CREATE TABLE IF NOT EXISTS incident_notes (
+    id SERIAL PRIMARY KEY,
+    incident_id INT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('note', 'status')),
+    author VARCHAR(100) NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS alert_key VARCHAR(64);
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS incident_id INT REFERENCES incidents(id) ON DELETE SET NULL;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS machine_id VARCHAR(50);
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS payload JSONB;
+ALTER TABLE alerts ALTER COLUMN alert_type TYPE VARCHAR(300);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reports_key ON reports (report_key);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_logs_key ON audit_logs (event_key);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alerts_key ON alerts (alert_key);
+CREATE INDEX IF NOT EXISTS idx_alerts_incident ON alerts (incident_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status, score DESC);
+CREATE INDEX IF NOT EXISTS idx_incidents_findings ON incidents USING gin ((payload -> 'finding_ids'));
+CREATE INDEX IF NOT EXISTS idx_incident_notes ON incident_notes (incident_id, id);
