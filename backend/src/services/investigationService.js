@@ -304,7 +304,7 @@ export const writeReport = async (id) => {
   if (!incident) return null;
   const inv = await fetchInvestigation(id);
   const out = [];
-  out.push(`# incident ${incident.id}: ${line(incident.title)}`, "");
+  out.push(`## incident ${incident.id}: ${line(incident.title)}`, "");
   out.push(`| | |`, `| :-- | :-- |`);
   out.push(`| status | ${incident.status}${incident.verdict ? `, ${VERDICT_NAMES[incident.verdict]}` : ""} |`);
   out.push(`| severity | ${incident.severity}, score ${incident.score} of 100 |`);
@@ -314,12 +314,12 @@ export const writeReport = async (id) => {
   out.push(`| when | ${when(incident.first_seen)} to ${when(incident.last_seen)}, ${incident.event_count} events |`);
   out.push(`| investigated by | ${incident.assignee ?? "nobody yet"}${incident.investigation_started ? `, since ${when(incident.investigation_started)}` : ""} |`);
   out.push(`| how far it got | ${incident.tactics.join(", ")} |`, "");
-  out.push("## what happened", "", line(incident.summary), "");
-  out.push("## evidence", "");
+  out.push("### what happened", "", line(incident.summary), "");
+  out.push("### evidence", "");
   for (const f of incident.findings) {
     out.push(`- ${when(f.first_seen ?? f.timestamp)}, ${f.severity}: ${line(f.title)}${f.technique ? ` (${f.technique})` : ""}`);
   }
-  out.push("", "## what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${inv.suggestion.advice}`, "");
+  out.push("", "### what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${inv.suggestion.advice}`, "");
   for (const r of inv.suggestion.reasons) out.push(`- ${r}`);
   if (inv.got_in.length) {
     out.push("", "logins that worked from these addresses:", "");
@@ -332,10 +332,10 @@ export const writeReport = async (id) => {
     out.push("", "what real attacks that did the same went on to do:", "");
     for (const l of inv.leads) out.push(`- ${l.id} ${l.name} (${l.stage}), by ${l.by.slice(0, 3).join(", ")}${l.detectable ? "" : ". not visible in these logs"}`);
   }
-  out.push("", "## checklist", "");
+  out.push("", "### checklist", "");
   for (const s of inv.steps) out.push(`- [${s.done_at ? "x" : " "}] ${line(s.title)}${s.done_at ? ` (${s.done_by}, ${when(s.done_at)})` : ""}`);
   if (inv.steps.length === 0) out.push("not started");
-  out.push("", "## history", "");
+  out.push("", "### history", "");
   for (const n of incident.notes) out.push(`- ${when(n.created_at)}, ${n.author}, ${n.kind}: ${line(n.body)}`);
   if (incident.notes.length === 0) out.push("nothing yet");
   out.push("", "---", "", `written by the aegoria dashboard on ${when(new Date())}. att&ck data: © 2026 The MITRE Corporation, reproduced and distributed with its permission.`, "");

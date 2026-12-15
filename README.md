@@ -1,4 +1,4 @@
-# aegoria-monitoring-dashboard
+## aegoria-monitoring-dashboard
 
 the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you work through the results: incidents with their evidence, alerts, raw events, devices and past reports. it updates by itself while an attack is going on.
 

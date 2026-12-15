@@ -1,4 +1,4 @@
-# frontend
+## frontend
 
 the aegoria console, written in react and typescript and built with vite. there's no component library; all the styling is in `src/styles.css`.
 
