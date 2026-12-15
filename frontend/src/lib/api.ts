@@ -70,5 +70,6 @@ export async function openStream(path: string, signal: AbortSignal) {
 export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>(withQuery(path, query), { signal }),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
-  patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) })
+  patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
+  delete: <T>(path: string) => request<T>(path, { method: "DELETE" })
 };

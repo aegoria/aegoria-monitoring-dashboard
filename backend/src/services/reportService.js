@@ -49,6 +49,11 @@ const validate = (body) => {
     return items.filter(isObject);
   };
   const incidents = list(body.incidents, "incidents", MAX_INCIDENTS);
+  // a short name of where imported logs came from. live and scanned reports have none
+  const source = body.source ?? null;
+  if (source !== null && (typeof source !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(source))) {
+    throw badRequest("source must be up to 40 lowercase letters, digits and dashes");
+  }
   const findings = list(body.findings, "findings", MAX_FINDINGS);
 
   // fields the dashboard casts in sql are normalized here so a bad value can never break a query
@@ -75,7 +80,8 @@ const validate = (body) => {
     timeline: timeline.filter(isObject),
     alerts: alerts.filter(isObject),
     incidents,
-    findings
+    findings,
+    source
   };
 };
 
@@ -100,11 +106,14 @@ const toLogRow = (event) => {
     type: clip(event.event_type, 100) || "event",
     message: JSON.stringify({ summary: clip(event.description, 500) ?? "", details }),
     time: timeOf(event.timestamp),
-    severity: details.severity
+    severity: details.severity,
+    ip: details.source_ip || null,
+    user: details.username || null,
+    outcome: details.outcome ?? null
   };
 };
 
-const toIncidentRow = (incident, findings, views) => {
+const toIncidentRow = (incident, findings, views, source) => {
   const own = strings(incident.finding_ids, 1000).map((id) => findings.get(id)).filter(Boolean);
   return {
     key: keyOf(incident.id),
@@ -117,6 +126,8 @@ const toIncidentRow = (incident, findings, views) => {
     first_seen: timeOf(incident.first_seen),
     last_seen: timeOf(incident.last_seen),
     event_count: count(incident.event_count),
+    background: incident.background === true,
+    source,
     payload: {
       finding_ids: strings(incident.finding_ids, 1000),
       tactics: strings(incident.tactics),
@@ -130,12 +141,12 @@ const toIncidentRow = (incident, findings, views) => {
   };
 };
 
-const saveReport = async (client, body, { payload, risk, level }) => {
+const saveReport = async (client, body, { payload, risk, level, source }) => {
   const key = keyOf(body.report_id);
   // a report that arrives late must not replace a newer one
   const { rows } = await client.query(
-    `INSERT INTO reports (report_name, generated_at, status, summary, risk_score, risk_level, payload, report_key, revision)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO reports (report_name, generated_at, status, summary, risk_score, risk_level, payload, report_key, revision, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (report_key) DO UPDATE SET
        generated_at = EXCLUDED.generated_at, status = EXCLUDED.status, summary = EXCLUDED.summary,
        risk_score = EXCLUDED.risk_score, risk_level = EXCLUDED.risk_level, payload = EXCLUDED.payload,
@@ -151,7 +162,8 @@ const saveReport = async (client, body, { payload, risk, level }) => {
       level,
       payload,
       key,
-      count(body.revision)
+      count(body.revision),
+      source
     ]
   );
   if (rows[0]) return { ...rows[0], stored: true };
@@ -164,18 +176,23 @@ const saveEvents = async (client, reportId, timeline) => {
   if (!rows.length) return 0;
   // unnest keeps this to a single round trip
   const result = await client.query(
-    `INSERT INTO audit_logs (machine_id, event_type, event_message, event_time, severity, event_key, report_id)
-     SELECT m, t, msg, tm::timestamp, s, k, $7
-     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS u(m, t, msg, tm, s, k)
+    `INSERT INTO audit_logs (machine_id, event_type, event_message, event_time, severity, event_key, report_id,
+                             source_ip, username, outcome)
+     SELECT m, t, msg, tm::timestamp, s, k, $7, ip, us, oc
+     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $8::text[], $9::text[], $10::text[])
+       AS u(m, t, msg, tm, s, k, ip, us, oc)
      ON CONFLICT (event_key) DO NOTHING`,
-    [...["machine", "type", "message", "time", "severity", "key"].map((name) => rows.map((r) => r[name])), reportId]
+    [...["machine", "type", "message", "time", "severity", "key"].map((name) => rows.map((r) => r[name])), reportId,
+      ...["ip", "user", "outcome"].map((name) => rows.map((r) => r[name]))]
   );
   return result.rowCount;
 };
 
 // attacks grow while they are going on, so a known incident is updated. its status is the operator's
 // and only changes when something new happens in an incident that was thought to be over
-const saveIncidents = async (client, reportId, incidents) => {
+// an import only ever touches what it brought in. logs that overlap with what this system saw itself
+// leave those incidents and alerts as they are, so removing the import cannot take them along
+const saveIncidents = async (client, reportId, incidents, source) => {
   const reopened = [];
   for (const i of incidents) {
     const before = await client.query("SELECT id, status, payload -> 'finding_ids' AS findings FROM incidents WHERE incident_key = $1 FOR UPDATE", [i.key]);
@@ -183,17 +200,20 @@ const saveIncidents = async (client, reportId, incidents) => {
     const grew = known && i.payload.finding_ids.some((id) => !(known.findings ?? []).includes(id));
     const { rows } = await client.query(
       `INSERT INTO incidents (incident_key, report_id, title, summary, severity, score, hosts, techniques,
-                              first_seen, last_seen, event_count, payload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                              first_seen, last_seen, event_count, payload, background, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        ON CONFLICT (incident_key) DO UPDATE SET
          report_id = EXCLUDED.report_id, title = EXCLUDED.title, summary = EXCLUDED.summary,
          severity = EXCLUDED.severity, score = EXCLUDED.score, hosts = EXCLUDED.hosts,
          techniques = EXCLUDED.techniques, first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen,
-         event_count = EXCLUDED.event_count, payload = EXCLUDED.payload, updated_at = NOW()
+         event_count = EXCLUDED.event_count, payload = EXCLUDED.payload, background = EXCLUDED.background,
+         source = EXCLUDED.source, updated_at = NOW()
+       WHERE EXCLUDED.source IS NULL OR incidents.source IS NOT DISTINCT FROM EXCLUDED.source
        RETURNING id`,
       [i.key, reportId, i.title, i.summary, i.severity, i.score, i.hosts, i.techniques,
-        i.first_seen, i.last_seen, i.event_count, i.payload]
+        i.first_seen, i.last_seen, i.event_count, i.payload, i.background, i.source]
     );
+    if (!rows[0]) continue;
     if (grew && known.status === "resolved") {
       reopened.push(rows[0].id);
       await client.query("UPDATE incidents SET status = 'open' WHERE id = $1", [rows[0].id]);
@@ -210,8 +230,9 @@ const saveIncidents = async (client, reportId, incidents) => {
     `DELETE FROM incidents i
      WHERE i.status = 'open' AND NOT (i.incident_key = ANY($1::text[]))
        AND (i.payload -> 'finding_ids') ?| $2::text[]
-       AND NOT EXISTS (SELECT 1 FROM incident_notes n WHERE n.incident_id = i.id)`,
-    [incidents.map((i) => i.key), incidents.flatMap((i) => i.payload.finding_ids)]
+       AND NOT EXISTS (SELECT 1 FROM incident_notes n WHERE n.incident_id = i.id)
+       AND i.source IS NOT DISTINCT FROM $3`,
+    [incidents.map((i) => i.key), incidents.flatMap((i) => i.payload.finding_ids), source]
   );
   return reopened.length;
 };
@@ -243,7 +264,7 @@ const toAlertRow = (alert) => ({
   })
 });
 
-const saveAlerts = async (client, reportId, alerts) => {
+const saveAlerts = async (client, reportId, alerts, source) => {
   // the same alert twice in one statement would make postgres refuse all of them
   const rows = [...new Map(alerts.map(toAlertRow).map((r, n) => [r.key ?? n, r])).values()];
   if (!rows.length) return 0;
@@ -260,9 +281,10 @@ const saveAlerts = async (client, reportId, alerts) => {
        anomaly_score = EXCLUDED.anomaly_score, alert_type = EXCLUDED.alert_type, description = EXCLUDED.description,
        severity = EXCLUDED.severity, payload = EXCLUDED.payload, audit_id = COALESCE(EXCLUDED.audit_id, alerts.audit_id),
        incident_id = COALESCE(EXCLUDED.incident_id, alerts.incident_id), report_id = EXCLUDED.report_id
+     WHERE $12::text IS NULL OR alerts.report_id IN (SELECT id FROM reports WHERE source = $12)
      RETURNING (xmax = 0) AS created`,
     [...["key", "score", "title", "description", "severity", "time", "machine", "payload", "event"]
-      .map((name) => rows.map((r) => r[name])), reportId, rows.map((r) => r.finding)]
+      .map((name) => rows.map((r) => r[name])), reportId, rows.map((r) => r.finding), source]
   );
   return saved.filter((r) => r.created).length;
 };
@@ -273,7 +295,7 @@ export const ingestReport = async (body) => {
   const views = new Map(
     (Array.isArray(body.ai_analysis?.incidents) ? body.ai_analysis.incidents : []).filter(isObject).map((v) => [v.incident_id, v])
   );
-  const incidents = valid.incidents.map((i) => toIncidentRow(i, findings, views)).filter((i) => i.key);
+  const incidents = valid.incidents.map((i) => toIncidentRow(i, findings, views, valid.source)).filter((i) => i.key);
 
   return db.transaction(async (client) => {
     // one at a time: two reports about the same attack would otherwise lock each other's rows
@@ -281,15 +303,15 @@ export const ingestReport = async (body) => {
     const report = await saveReport(client, body, valid);
     if (!report.stored) return { ...report, logs_ingested: 0, alerts_ingested: 0, incidents: 0 };
     const logs = await saveEvents(client, report.id, valid.timeline);
-    const reopened = await saveIncidents(client, report.id, incidents);
-    const alerts = await saveAlerts(client, report.id, valid.alerts);
+    const reopened = await saveIncidents(client, report.id, incidents, valid.source);
+    const alerts = await saveAlerts(client, report.id, valid.alerts, valid.source);
     return { ...report, logs_ingested: logs, alerts_ingested: alerts, incidents: incidents.length, incidents_reopened: reopened };
   });
 };
 
 export const fetchReports = async ({ limit, offset }) => {
   const result = await db.query(
-    `SELECT id, report_name, generated_at, status, summary, risk_score, risk_level,
+    `SELECT id, report_name, generated_at, status, summary, risk_score, risk_level, source,
             (payload ->> 'events_processed')::int AS events_processed,
             payload -> 'ai_analysis' ->> 'ai_threat_classification' AS ai_classification,
             (payload -> 'ai_analysis' ->> 'ai_threat_score')::float AS ai_score,
@@ -307,7 +329,7 @@ export const fetchReports = async ({ limit, offset }) => {
 
 export const fetchReportById = async (id) => {
   const result = await db.query(
-    `SELECT id, report_name, generated_at, status, summary, risk_score, risk_level, payload
+    `SELECT id, report_name, generated_at, status, summary, risk_score, risk_level, source, payload
      FROM reports WHERE id = $1`,
     [id]
   );

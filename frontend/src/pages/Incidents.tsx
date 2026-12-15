@@ -17,12 +17,16 @@ export default function Incidents() {
   const severity = params.get("severity") ?? "";
   const technique = params.get("technique") ?? "";
   const device = params.get("device") ?? "";
+  const source = params.get("source") ?? "";
+  // strangers who only guessed are left out unless asked for
+  const kind = params.get("kind") ?? "attacks";
   const [search, setSearch] = useState(params.get("q") ?? "");
   const q = useDebounced(search);
   const [offset, setOffset] = useState(0);
 
   const list = useQuery<IncidentPage>("/incidents", {
-    status: status === "all" ? undefined : status, severity, technique, device, q, limit: LIMIT, offset
+    status: status === "all" ? undefined : status, severity, technique, device, source, q, limit: LIMIT, offset,
+    kind: kind === "all" ? undefined : kind
   });
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -50,9 +54,14 @@ export default function Incidents() {
           <option value="">any severity</option>
           {["critical", "high", "medium", "low"].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
+        <select className="select" value={kind} onChange={(e) => update("kind", e.target.value === "attacks" ? "" : e.target.value)} aria-label="kind">
+          <option value="attacks">attacks</option>
+          <option value="background">background guessing</option>
+          <option value="all">attacks and background</option>
+        </select>
         <input className="input grow" placeholder="search title, address or user" value={search}
           onChange={(e) => { setSearch(e.target.value); setOffset(0); }} aria-label="search incidents" />
-        {([["technique", technique], ["device", device]] as const).map(([key, value]) => value && (
+        {([["technique", technique], ["device", device], ["source", source]] as const).map(([key, value]) => value && (
           <button key={key} className="chip" onClick={() => update(key, "")}>{key} {value} ×</button>
         ))}
       </div>
@@ -88,6 +97,11 @@ export default function Incidents() {
                     <td className="mono num" style={{ width: 60, fontSize: 18, color: "var(--ink)" }}>{i.score}</td>
                     <td>
                       {i.title}
+                      {(i.background || i.source) && (
+                        <span className="label" style={{ marginLeft: 10 }}>
+                          {[i.background && "background", i.source && `imported: ${i.source}`].filter(Boolean).join(" / ")}
+                        </span>
+                      )}
                       <div className="sub truncate">{i.summary}</div>
                     </td>
                     <td style={{ width: 150 }}><KillChain tactics={i.tactics} compact /></td>

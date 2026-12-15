@@ -137,3 +137,34 @@ CREATE INDEX IF NOT EXISTS idx_alerts_incident ON alerts (incident_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status, score DESC);
 CREATE INDEX IF NOT EXISTS idx_incidents_findings ON incidents USING gin ((payload -> 'finding_ids'));
 CREATE INDEX IF NOT EXISTS idx_incident_notes ON incident_notes (incident_id, id);
+
+-- logs from another machine (./aegoria import) carry the name of where they came from, so they can be
+-- told apart and removed again. background marks strangers who only guessed at passwords and got nowhere
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS source VARCHAR(40);
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS source VARCHAR(40);
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS background BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_reports_source ON reports (source) WHERE source IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_incidents_source ON incidents (source) WHERE source IS NOT NULL;
+
+-- who connected from where, kept next to the event text so addresses can be counted without parsing it
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS source_ip VARCHAR(64);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS username VARCHAR(100);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS outcome VARCHAR(20);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_source_ip ON audit_logs (source_ip) WHERE source_ip IS NOT NULL;
+
+-- one time changes to existing rows, too slow to repeat on every start
+CREATE TABLE IF NOT EXISTS schema_steps (
+    name VARCHAR(60) PRIMARY KEY,
+    done_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM schema_steps WHERE name = 'event addresses') THEN
+        UPDATE audit_logs l
+        SET source_ip = left(x.d ->> 'source_ip', 64), username = left(x.d ->> 'username', 100), outcome = left(x.d ->> 'outcome', 20)
+        FROM (SELECT id, try_jsonb(event_message) -> 'details' AS d FROM audit_logs) x
+        WHERE x.id = l.id AND jsonb_typeof(x.d) = 'object' AND (x.d ? 'source_ip' OR x.d ? 'username');
+        INSERT INTO schema_steps (name) VALUES ('event addresses');
+    END IF;
+END $$;

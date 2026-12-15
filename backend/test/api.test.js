@@ -55,7 +55,8 @@ after(async () => {
 });
 
 test("everything but health and sign in needs a session", async () => {
-  for (const path of ["/incidents", "/alerts", "/logs", "/devices", "/reports", "/reports/1", "/dashboard/summary", "/attack", "/search?q=a", "/system", "/live"]) {
+  for (const path of ["/incidents", "/alerts", "/logs", "/devices", "/reports", "/reports/1", "/dashboard/summary", "/attack",
+    "/search?q=a", "/system", "/live", "/cases", "/cases/C0024", "/techniques/T1110", "/addresses", "/imports"]) {
     assert.equal((await call(path, { as: null })).status, 401, path);
     assert.equal((await call(path, { as: `${token}x` })).status, 401, path);
   }
@@ -214,4 +215,116 @@ test("open consoles hear about new reports", async () => {
   await ingest(sample());
   assert.match((await reader.read()).value, /event: report\ndata: {"report_id":\d+}/);
   stop.abort();
+});
+
+test("incidents come with the real attacks that used the same techniques", async () => {
+  await ingest(sample());
+  const top = (await call("/incidents")).body.items[0];
+  const { body: incident } = await call(`/incidents/${top.id}`);
+  assert.ok(incident.similar_cases.length > 0);
+  for (const c of incident.similar_cases) {
+    assert.match(c.id, /^C\d{4}$/);
+    assert.ok(c.shared.length > 0 && c.shared.every((t) => incident.techniques.some((ours) => t.ours === ours || t.ours.startsWith(ours))));
+  }
+  assert.deepEqual(Object.keys(incident.technique_info).sort(), [...incident.techniques].sort());
+  for (const c of incident.similar_cases) assert.equal(new Set(c.shared.map((t) => t.id)).size, c.shared.length, c.name);
+
+  const { body: cases } = await call("/cases");
+  assert.equal(cases.about.version, "20.1");
+  assert.ok(cases.about.notice.includes("MITRE"));
+  assert.ok(cases.items.length > 40 && cases.items.some((c) => c.seen_here > 0));
+  const spraying = (await call("/cases?technique=T1110")).body.items;
+  assert.ok(spraying.length > 0 && spraying.length < cases.items.length);
+  assert.equal((await call("/cases?q=solarwinds")).body.items[0].id, "C0024");
+
+  const { body: solarwinds } = await call("/cases/C0024");
+  assert.ok(solarwinds.techniques.length > 50 && solarwinds.techniques.every((t) => t.name && t.how !== undefined));
+  assert.equal((await call("/cases/C9999")).status, 404);
+  assert.equal((await call("/cases/nope")).status, 400);
+});
+
+test("techniques explain themselves, also under their old numbers", async () => {
+  const { body: moved } = await call("/techniques/T1070.002");
+  assert.equal(moved.id, "T1685.006");
+  assert.equal(moved.moved_from, "T1070.002");
+  const { body: spraying } = await call("/techniques/t1110.003");
+  assert.equal(spraying.name, "password spraying");
+  assert.equal(spraying.parent.id, "T1110");
+  assert.ok(spraying.mitigations.length > 0 && spraying.cases.every((c) => c.how));
+  assert.ok((await call("/techniques/T1110")).body.subtechniques.length >= 4);
+  assert.equal((await call("/techniques/T9999")).status, 404);
+  assert.equal((await call("/techniques/x;drop")).status, 400);
+
+  // the matrix only uses the stages of the release we ship
+  await ingest(sample());
+  const stages = new Set(["reconnaissance", "resource development", "initial access", "execution", "persistence",
+    "privilege escalation", "stealth", "defense impairment", "credential access", "discovery", "lateral movement",
+    "collection", "command and control", "exfiltration", "impact"]);
+  assert.ok((await call("/attack")).body.every((t) => stages.has(t.tactic)));
+});
+
+test("every address that tried to log in has a page", async () => {
+  await ingest(sample());
+  const { body: list } = await call("/addresses");
+  assert.ok(list.total > 0);
+  const busiest = list.items[0];
+  assert.ok(busiest.events > 0 && busiest.hosts.length > 0);
+  const { body: one } = await call(`/addresses/${busiest.ip}`);
+  assert.equal(one.events, busiest.events);
+  assert.ok(one.recent.length > 0 && one.account_names.length > 0 && one.days.length > 0);
+  const gotIn = (await call("/addresses?got_in=true")).body.items;
+  assert.ok(gotIn.every((a) => a.successes > 0));
+  assert.equal((await call("/addresses/10.255.255.254")).status, 404);
+  assert.equal((await call("/addresses/not-an-ip")).status, 400);
+});
+
+test("imports are kept apart, and can be removed without a trace", async () => {
+  await ingest(sample());
+  // other logs: every id is different
+  const imported = JSON.parse(JSON.stringify(sample()).replace(/"[0-9a-f]{8}-/g, '"0000beef-'));
+  imported.report_id = "imported";
+  imported.source = "secrepo";
+  assert.equal((await ingest(imported)).status, 201);
+  assert.equal((await ingest({ ...imported, source: "Not Valid" })).status, 400);
+
+  const { body: imports } = await call("/imports");
+  assert.equal(imports.length, 1);
+  assert.equal(imports[0].source, "secrepo");
+  assert.equal(imports[0].incidents, fixture.incidents.length);
+  assert.equal((await call("/incidents?source=secrepo")).body.total, fixture.incidents.length);
+
+  const removed = await call("/imports/secrepo", { method: "DELETE" });
+  assert.deepEqual(removed.body, { source: "secrepo", reports: 1, incidents: fixture.incidents.length });
+  assert.equal((await call("/incidents")).body.total, fixture.incidents.length);
+  assert.equal((await call("/logs")).body.total, fixture.attack_timeline.events.length);
+  assert.equal((await call("/imports/secrepo", { method: "DELETE" })).status, 404);
+  assert.equal((await call("/imports/Bad%20Name", { method: "DELETE" })).status, 400);
+});
+
+test("an import that overlaps this system's own data leaves it alone", async () => {
+  await ingest(sample());
+  const own = (await call("/incidents")).body.items[0];
+  await call(`/incidents/${own.id}/notes`, { method: "POST", body: { body: "ours" } });
+  const before = await call("/dashboard/summary");
+  // the same logs again, brought in as an import
+  assert.equal((await ingest({ ...sample(), report_id: "again", source: "copy" })).status, 201);
+  assert.equal((await call("/incidents?source=copy")).body.total, 0);
+  await call("/imports/copy", { method: "DELETE" });
+  const after = await call("/dashboard/summary");
+  for (const key of ["events", "alerts", "incidents"]) assert.equal(after.body[key], before.body[key], key);
+  assert.deepEqual((await call(`/incidents/${own.id}`)).body.notes.map((n) => n.body), ["ours"]);
+});
+
+test("strangers who only guessed are kept out of the way", async () => {
+  const report = sample();
+  report.incidents[0].background = true;
+  await ingest(report);
+  const attacks = (await call("/incidents?kind=attacks")).body;
+  const background = (await call("/incidents?kind=background")).body;
+  assert.equal(attacks.total, fixture.incidents.length - 1);
+  assert.equal(background.total, 1);
+  assert.equal(background.items[0].background, true);
+  const { body: summary } = await call("/dashboard/summary");
+  assert.equal(summary.active_incidents, fixture.incidents.length - 1);
+  assert.equal(summary.background_incidents, 1);
 });

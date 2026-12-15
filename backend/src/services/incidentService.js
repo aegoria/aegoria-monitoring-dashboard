@@ -1,19 +1,26 @@
 import db from "../db/db.js";
 import { Where } from "../lib/http.js";
+import { current, techniqueInfo } from "./caseService.js";
 
 const ACTIVE = ["open", "investigating"];
 
 const COLUMNS = `
   i.id, i.title, i.summary, i.severity, i.score, i.status, i.hosts, i.techniques,
-  i.first_seen, i.last_seen, i.event_count, i.report_id, i.created_at, i.updated_at,
+  i.first_seen, i.last_seen, i.event_count, i.report_id, i.created_at, i.updated_at, i.background, i.source,
   COALESCE(i.payload -> 'tactics', '[]'::jsonb) AS tactics,
   COALESCE(i.payload -> 'source_ips', '[]'::jsonb) AS source_ips,
   COALESCE(i.payload -> 'users', '[]'::jsonb) AS users,
   i.payload -> 'ai' AS ai
 `;
 
+// attacks, or strangers who only guessed. most of the time the first is what matters
+const KIND = { attacks: false, background: true };
+
 export const fetchIncidents = async (filters, { limit, offset }) => {
+  const kind = new Where().add("i.background = ?", KIND[filters.kind]).add("i.source IS NOT DISTINCT FROM ?", filters.source);
   const where = new Where()
+    .add("i.background = ?", KIND[filters.kind])
+    .add("i.source IS NOT DISTINCT FROM ?", filters.source)
     .add("i.severity = ?", filters.severity)
     .add("i.status = ANY(?::text[])", filters.status && (filters.status === "active" ? ACTIVE : [filters.status]))
     .add("? = ANY(i.hosts)", filters.device)
@@ -24,7 +31,7 @@ export const fetchIncidents = async (filters, { limit, offset }) => {
     );
   const [total, counts, rows] = await Promise.all([
     db.query(`SELECT COUNT(*)::int AS n FROM incidents i ${where.sql}`, where.values),
-    db.query("SELECT status, COUNT(*)::int AS n FROM incidents GROUP BY status"),
+    db.query(`SELECT status, COUNT(*)::int AS n FROM incidents i ${kind.sql} GROUP BY status`, kind.values),
     db.query(
       `SELECT ${COLUMNS} FROM incidents i ${where.sql}
        ORDER BY CASE i.status WHEN 'open' THEN 0 WHEN 'investigating' THEN 0 ELSE 1 END,
@@ -107,8 +114,32 @@ export const addNote = async (id, body, author) => {
   return result.rowCount ? fetchIncidentById(id) : null;
 };
 
-// every technique seen so far, for the att&ck matrix
+// every technique seen so far, for the att&ck matrix. names and stages follow the att&ck release we
+// ship, so techniques that att&ck has renumbered since an incident was stored land in the right place
 export const fetchCoverage = async () => {
+  const merged = new Map();
+  for (const row of await coverageRows()) {
+    const id = current(row.technique);
+    const info = techniqueInfo(id);
+    const tactic = info && !info.tactics.includes(row.tactic) ? info.tactics[0] : row.tactic;
+    const key = `${id}/${tactic}`;
+    const known = merged.get(key);
+    if (!known) {
+      merged.set(key, { ...row, technique: id, name: info?.name ?? row.name, tactic });
+      continue;
+    }
+    known.incidents += row.incidents;
+    known.active += row.active;
+    known.events += row.events;
+    if (SEVERITY_ORDER.indexOf(row.severity) < SEVERITY_ORDER.indexOf(known.severity)) known.severity = row.severity;
+    if (row.last_seen > known.last_seen) known.last_seen = row.last_seen;
+  }
+  return [...merged.values()].sort((a, b) => b.incidents - a.incidents || a.technique.localeCompare(b.technique));
+};
+
+const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"];
+
+const coverageRows = async () => {
   const { rows } = await db.query(`
     SELECT f ->> 'technique' AS technique,
            MAX(f ->> 'technique_name') AS name,

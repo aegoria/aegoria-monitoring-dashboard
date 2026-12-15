@@ -13,6 +13,7 @@ import {
   SEVERITIES
 } from "../lib/http.js";
 import { publish } from "../lib/live.js";
+import { briefTechnique, similarCases } from "../services/caseService.js";
 
 const router = express.Router();
 
@@ -25,6 +26,8 @@ router.get(
       status: parseChoice(req.query.status, "status", [...INCIDENT_STATUSES, "active"]),
       device: parseText(req.query.device, "device", 50),
       technique: parseText(req.query.technique, "technique", 20),
+      kind: parseChoice(req.query.kind, "kind", ["attacks", "background"]),
+      source: parseText(req.query.source, "source", 40),
       q: parseText(req.query.q, "q", 120)
     };
     res.json(await fetchIncidents(filters, parsePage(req.query)));
@@ -36,7 +39,12 @@ router.get(
   handle(async (req, res) => {
     const incident = await fetchIncidentById(parseId(req.params.id));
     if (!incident) throw notFound("incident");
-    res.json(incident);
+    res.json({
+      ...incident,
+      // real, published attacks that used the same techniques, and what att&ck says about each one
+      similar_cases: similarCases(incident.techniques),
+      technique_info: Object.fromEntries(incident.techniques.map((t) => [t, briefTechnique(t)]))
+    });
   })
 );
 

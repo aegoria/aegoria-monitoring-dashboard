@@ -1,15 +1,86 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { ErrorLine, PageHead, Section } from "../components/ui";
+import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { fmtDateTime, fmtNumber, fmtScore } from "../lib/format";
-import type { SystemState } from "../lib/types";
+import type { ImportRow, SystemState } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
 interface Me {
   user: { username: string; name: string; role: string };
   expires_at: string;
 }
+
+// logs from other machines, and the button that takes them out again. asks once before it does
+function Imports() {
+  const list = useQuery<ImportRow[]>("/imports");
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async (source: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/imports/${source}`);
+      setAsking(null);
+      list.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <p className="muted" style={{ marginTop: 0 }}>
+        logs from another machine, brought in with <code>./aegoria import</code>. they are tagged, the model does not learn from
+        them, and they can be taken out again without touching anything else.
+      </p>
+      {list.error && <ErrorLine message={list.error} onRetry={list.reload} />}
+      {error && <ErrorLine message={error} />}
+      {list.data && list.data.length === 0 && <p className="faint">nothing imported.</p>}
+      {list.data && list.data.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>source</th><th className="num">incidents</th><th className="num">events</th><th>logs from</th><th>imported</th><th /></tr></thead>
+            <tbody>
+              {list.data.map((r) => (
+                <tr key={r.source}>
+                  <td className="mono"><Link to={`/incidents?status=all&kind=all&source=${r.source}`}>{r.source}</Link></td>
+                  <td className="mono num">{fmtNumber(r.incidents)}</td>
+                  <td className="mono num">{fmtNumber(r.events)}</td>
+                  <td className="mono muted">{fmtDateTime(r.first_seen)} to {fmtDateTime(r.last_seen)}</td>
+                  <td className="mono muted">{fmtDateTime(r.imported_at)}</td>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {asking === r.source ? (
+                      <>
+                        <span className="label" style={{ marginRight: 10 }}>remove all of it?</span>
+                        <button className="btn" disabled={busy} onClick={() => setAsking(null)}>keep</button>{" "}
+                        <button className="btn primary" disabled={busy} onClick={() => remove(r.source)}>remove</button>
+                      </>
+                    ) : (
+                      <button className="btn" onClick={() => setAsking(r.source)}>remove</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+// where outside data comes from, and the terms it is used under
+const SOURCES = [
+  { name: "mitre att&ck 20.1", url: "https://attack.mitre.org", use: "techniques, defenses and the real attacks on the cases page. shipped with the dashboard",
+    terms: "free to use and share with mitre's notice", termsUrl: "https://attack.mitre.org/resources/legal-and-branding/terms-of-use/" },
+  { name: "secrepo auth.log", url: "https://www.secrepo.com", use: "a real server under attack, 86,839 lines from 2014. downloaded only when you run ./aegoria import secrepo",
+    terms: "cc by 4.0, mike sconzo", termsUrl: "https://creativecommons.org/licenses/by/4.0/" }
+];
 
 const HEALTH: Record<string, string> = {
   HEALTHY: "recognizes known attacks",
@@ -116,9 +187,28 @@ export default function System() {
         </Section>
       </div>
 
+      <Section title="imports" className="section"><Imports /></Section>
+
+      <Section title="data from elsewhere" className="section">
+        <div className="table-wrap" style={{ borderTop: 0 }}>
+          <table>
+            <thead><tr><th>source</th><th>used for</th><th>terms</th></tr></thead>
+            <tbody>
+              {SOURCES.map((s) => (
+                <tr key={s.name}>
+                  <td style={{ width: 200 }}><a href={s.url} target="_blank" rel="noreferrer">{s.name}</a></td>
+                  <td className="muted">{s.use}</td>
+                  <td style={{ width: 260 }}><a href={s.termsUrl} target="_blank" rel="noreferrer">{s.terms}</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
       <Section title="getting data in" className="section">
         <p className="muted" style={{ marginTop: 0 }}>from the ai-model folder, once with sample logs or continuously with real ones:</p>
-        <code className="block">{"python run_aegoria_demo.py --demo\npython run_aegoria_demo.py --watch"}</code>
+        <code className="block">{"python run_aegoria_demo.py --demo\npython run_aegoria_demo.py --watch\n./aegoria import secrepo      # from the aegoria folder: a real server under attack"}</code>
       </Section>
     </div>
   );

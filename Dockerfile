@@ -7,9 +7,10 @@ COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev --no-fund --no-audit
 COPY backend/src ./src
 COPY backend/scripts ./scripts
+COPY backend/data ./data
 COPY database /app/database
 # a private checkout has folders only its owner can open, and COPY keeps that
-RUN chmod -R a+rX src scripts /app/database
+RUN chmod -R a+rX src scripts data /app/database
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 \

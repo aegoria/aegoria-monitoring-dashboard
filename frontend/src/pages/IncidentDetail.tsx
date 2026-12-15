@@ -36,9 +36,7 @@ function Evidence({ finding, events, agrees, open, onToggle }: {
       {open && (
         <div className="evidence">
           <p>
-            <a href={`https://attack.mitre.org/techniques/${finding.technique.replace(".", "/")}/`} target="_blank" rel="noreferrer">
-              {finding.technique} {finding.technique_name}
-            </a>
+            <Link to={`/attack/${finding.technique}`}>{finding.technique} {finding.technique_name}</Link>
             <span className="faint"> / {finding.tactic} / {finding.count === 1 ? "1 event" : `${fmtNumber(finding.count)} events`}</span>
           </p>
           <ol>
@@ -126,7 +124,8 @@ export default function IncidentDetail() {
     <div className="page">
       <PageHead
         title={i ? i.title : "incident"}
-        meta={i ? <>incident #{i.id} / <Status status={i.status} /> / updated {fmtRelative(i.updated_at)}</> : "loading"}
+        meta={i ? <>incident #{i.id} / <Status status={i.status} /> / updated {fmtRelative(i.updated_at)}
+          {i.background && " / background"}{i.source && ` / imported from ${i.source}`}</> : "loading"}
         actions={i && ACTIONS[i.status].map((a) => (
           <button key={a.to} className={a.primary ? "btn primary" : "btn"} disabled={busy} onClick={() => setStatus(a.to)}>{a.label}</button>
         ))}
@@ -137,6 +136,12 @@ export default function IncidentDetail() {
 
       {i && (
         <>
+          {i.background && (
+            <p className="prose lead">
+              strangers who tried to guess passwords and got nowhere. every server on the internet sees this all day, so it is
+              kept apart from attacks and never scores above 30. if one of them gets in, that becomes an incident of its own.
+            </p>
+          )}
           <div className="grid">
             <div className="span-4 hero">
               <span className="label">incident score</span>
@@ -148,9 +153,14 @@ export default function IncidentDetail() {
                   {i.hosts.map((h) => <Link key={h} to={`/logs?device=${encodeURIComponent(h)}`} className="list-item">{h}</Link>)}
                 </dd>
                 {i.source_ips.length > 0 && (
-                  <><dt>from</dt><dd className="mono">{i.source_ips.map((ip) => <span key={ip} className="list-item">{ip}</span>)}</dd></>
+                  <><dt>from</dt><dd className="mono">
+                    {i.source_ips.slice(0, 12).map((ip) => <Link key={ip} to={`/addresses/${ip}`} className="list-item">{ip}</Link>)}
+                    {i.source_ips.length > 12 && <span className="faint">and {i.source_ips.length - 12} more</span>}
+                  </dd></>
                 )}
-                {i.users.length > 0 && <><dt>accounts</dt><dd>{i.users.join(", ")}</dd></>}
+                {i.users.length > 0 && (
+                  <><dt>accounts</dt><dd>{i.users.slice(0, 12).join(", ")}{i.users.length > 12 && <span className="faint"> and {i.users.length - 12} more</span>}</dd></>
+                )}
                 <dt>started</dt>
                 <dd className="mono">{fmtDateTime(i.first_seen)} utc</dd>
                 <dt>lasted</dt>
@@ -199,6 +209,32 @@ export default function IncidentDetail() {
             </div>
             <Section title="notes" className="span-5"><Work incident={i} onChanged={query.setData} /></Section>
           </div>
+
+          {i.similar_cases.length > 0 && !i.background && (
+            <Section title="real attacks that did the same" aside={<Link to="/cases">all cases</Link>} className="section">
+              <p className="muted" style={{ marginTop: 0 }}>
+                published investigations that used the techniques found here. what came next in them is worth checking for.
+              </p>
+              <ol className="cases">
+                {i.similar_cases.map((c) => (
+                  <li key={c.id}>
+                    <div>
+                      <Link to={`/cases/${c.id}`}>{c.name}</Link>
+                      <div className="sub">{c.first_seen?.slice(0, 4) ?? ""}{c.groups.length > 0 && ` / ${c.groups.join(", ")}`}</div>
+                    </div>
+                    <div className="chips">
+                      {c.shared.map((t) => (
+                        <Link key={t.id} to={`/attack/${t.id}`} className="chip" title={t.exact ? "the same technique" : `related to ${t.ours}`}>
+                          {t.id} {t.name}{!t.exact && " ~"}
+                        </Link>
+                      ))}
+                    </div>
+                    <p className="prose">{c.shared.find((t) => t.exact)?.how ?? c.shared[0].how}</p>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          )}
         </>
       )}
     </div>

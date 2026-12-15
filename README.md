@@ -63,11 +63,15 @@ the frontend needs no configuration for local use. if the api runs somewhere els
 - **overview** shows the latest risk score and how it developed, the ai verdict, activity over the last two weeks, and the active incidents.
 - **incidents** is where the work happens. each one is a whole attack: how far it got, what happened when, the log lines that prove it, what to do, and what the ai model thinks. take it on, write notes, and resolve or dismiss it. resolving closes its alerts too.
 - **alerts** are the single findings, plus events only the ai model objected to, with its reasons. filter them, export them as csv, or open one in a side panel.
-- **techniques** sorts everything found into the stages of the mitre att&ck matrix.
+- **techniques** sorts everything found into the stages of the mitre att&ck matrix. each technique has its own page: what it is, how to defend against it, and which real attacks used it.
+- **cases** are 54 real attacks that were investigated and published, from the solarwinds compromise to the attacks on ukraine's power grid, told step by step. it shows which steps this system would recognize, and every incident lists the cases that used the same techniques, because what came next in them is worth checking for.
+- **addresses** lists every address that logged in or tried to, those that got in first: which accounts it tried, when, and which incidents it is part of.
 - **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
 - **devices** lists each machine seen in the data, with links to its logs and alerts.
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
-- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks.
+- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button to take them out again, and where outside data comes from.
+
+an internet facing server is guessed at all day by strangers. when three or more of them only guessed on the same host and day, the engine puts them together in one **background** incident that never scores above 30. the incident list leaves them out unless you ask for them.
 
 press `/` or ctrl k anywhere to search incidents, alerts, devices and addresses. filters are kept in the url, so a filtered view can be bookmarked or sent to someone.
 
@@ -98,6 +102,9 @@ the interface is deliberately plain: dark, monochrome, on a fixed grid, with num
 | post | `/incidents/:id/notes` | signed in |
 | get | `/dashboard/summary`, `/dashboard/activity` | signed in |
 | get | `/attack`, `/search?q=`, `/system` | signed in |
+| get | `/cases`, `/cases/:id`, `/techniques/:id` | signed in |
+| get | `/addresses`, `/addresses/:ip` | signed in |
+| get, delete | `/imports`, `/imports/:source` | signed in |
 | get | `/live` | signed in, server sent events |
 
 ## security notes
@@ -133,7 +140,10 @@ backend/
     lib/           input validation, errors, live updates
     routes/        one file per resource
     services/      the sql behind each resource
-  scripts/seed.js
+  scripts/
+    seed.js
+    build-attack.mjs   rebuilds data/attack.json from a pinned att&ck release
+  data/            att&ck techniques and cases, see data/NOTICE.md
   swagger-help.yaml
   test/
 database/
@@ -148,6 +158,10 @@ frontend/
     styles.css     all styling
 docs/              screenshots
 ```
+
+## outside data
+
+`backend/data/attack.json` holds the techniques, defenses and campaigns of [mitre att&ck](https://attack.mitre.org) 20.1. it is built by `backend/scripts/build-attack.mjs` from one pinned release, checked against its sha256. att&ck may be used and shared with mitre's notice, which is in `backend/data/NOTICE.md` and on every page that shows it. two kinds of entries are left out on purpose: campaigns without any technique, and entries naming vendors of tools used to build this project.
 
 ## credits
 

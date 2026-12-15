@@ -3,8 +3,12 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 
 import Shell from "./components/Shell";
 import { AuthProvider, useAuth } from "./lib/auth";
+import AddressDetail from "./pages/AddressDetail";
+import Addresses from "./pages/Addresses";
 import Alerts from "./pages/Alerts";
 import Attack from "./pages/Attack";
+import CaseDetail from "./pages/CaseDetail";
+import Cases from "./pages/Cases";
 import Devices from "./pages/Devices";
 import IncidentDetail from "./pages/IncidentDetail";
 import Incidents from "./pages/Incidents";
@@ -14,6 +18,7 @@ import Overview from "./pages/Overview";
 import ReportDetail from "./pages/ReportDetail";
 import Reports from "./pages/Reports";
 import System from "./pages/System";
+import Technique from "./pages/Technique";
 
 // nothing behind the shell renders until the server has confirmed the session
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -41,6 +46,11 @@ export default function App() {
             <Route path="incidents" element={<Incidents />} />
             <Route path="incidents/:id" element={<IncidentDetail />} />
             <Route path="attack" element={<Attack />} />
+            <Route path="attack/:id" element={<Technique />} />
+            <Route path="cases" element={<Cases />} />
+            <Route path="cases/:id" element={<CaseDetail />} />
+            <Route path="addresses" element={<Addresses />} />
+            <Route path="addresses/:ip" element={<AddressDetail />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="logs" element={<Logs />} />
             <Route path="devices" element={<Devices />} />

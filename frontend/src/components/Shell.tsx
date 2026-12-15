@@ -13,6 +13,8 @@ const NAV = [
   { to: "/incidents", label: "incidents", count: "active_incidents" },
   { to: "/alerts", label: "alerts", count: "open_alerts" },
   { to: "/attack", label: "techniques" },
+  { to: "/cases", label: "cases" },
+  { to: "/addresses", label: "addresses" },
   { to: "/logs", label: "logs" },
   { to: "/devices", label: "devices" },
   { to: "/reports", label: "reports" },

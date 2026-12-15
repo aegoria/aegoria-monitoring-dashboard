@@ -10,7 +10,8 @@ export const fetchDashboardSummary = async () => {
              (SELECT MAX(event_time) FROM audit_logs) AS last_event_at,
              (SELECT COUNT(*)::int FROM alerts WHERE status = 'open') AS open_alerts,
              (SELECT COUNT(*)::int FROM alerts) AS alerts,
-             (SELECT COUNT(*)::int FROM incidents WHERE status IN ('open', 'investigating')) AS active_incidents,
+             (SELECT COUNT(*)::int FROM incidents WHERE status IN ('open', 'investigating') AND NOT background) AS active_incidents,
+             (SELECT COUNT(*)::int FROM incidents WHERE status IN ('open', 'investigating') AND background) AS background_incidents,
              (SELECT COUNT(*)::int FROM incidents) AS incidents,
              (SELECT COUNT(*)::int FROM reports WHERE payload IS NOT NULL) AS reports
     `),
