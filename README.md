@@ -2,7 +2,7 @@
 
 the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you work through the results: incidents with their evidence, alerts, raw events, devices and past reports. it updates by itself while an attack is going on.
 
-new here? [WALKTHROUGH.md](WALKTHROUGH.md) explains it step by step, starting with how to run it.
+new here? [WALKTHROUGH.md](WALKTHROUGH.md) explains it step by step, starting with how to run it. [list-of-features.md](list-of-features.md) lists everything it can do.
 
 ![overview page](docs/overview.png)
 
