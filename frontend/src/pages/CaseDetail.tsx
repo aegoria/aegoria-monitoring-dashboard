@@ -7,6 +7,7 @@ import { ErrorLine, Loading, PageHead, Section, Segmented } from "../components/
 import { stage, years } from "../lib/format";
 import type { CaseDetail as Case } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 // one real attack, step by step, in the order of the stages an attack goes through
 export default function CaseDetail() {
@@ -24,7 +25,7 @@ export default function CaseDetail() {
       .sort((a, b) => first(a.tactics) - first(b.tactics) || a.id.localeCompare(b.id));
   }, [c, show]);
 
-  if (!valid) return <div className="page"><ErrorLine message="case ids look like C0024" /></div>;
+  if (!valid || query.missing) return <NotFound what="case" back={["/cases", "all cases"]} hint="case ids look like C0024." />;
   const seen = c?.techniques.filter((t) => t.seen_here).length ?? 0;
 
   return (

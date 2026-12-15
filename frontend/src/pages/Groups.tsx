@@ -46,7 +46,7 @@ export default function Groups() {
               {rows.map((g) => (
                 <tr key={g.id} className="clickable tall" tabIndex={0} onClick={() => navigate(`/groups/${g.id}`)}
                   onKeyDown={(e) => e.key === "Enter" && navigate(`/groups/${g.id}`)}>
-                  <td>
+                  <td className="fill">
                     <Link to={`/groups/${g.id}`} onClick={(e) => e.stopPropagation()}>{g.name}</Link>
                     {g.aliases.length > 0 && <span className="faint"> / {g.aliases.slice(0, 3).join(", ")}</span>}
                     <div className="sub truncate">{g.description}</div>

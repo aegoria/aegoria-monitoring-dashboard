@@ -101,3 +101,8 @@ export const VERDICT_NAMES: Record<"attack" | "false_alarm" | "expected" | "uncl
   expected: "expected activity",
   unclear: "not clear yet"
 };
+
+// "1 report", "3 reports". many is for words that do not just take an s
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${fmtNumber(n)} ${n === 1 ? one : many}`;
+}

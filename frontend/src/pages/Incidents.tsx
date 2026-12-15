@@ -95,7 +95,7 @@ export default function Incidents() {
                     onKeyDown={(e) => e.key === "Enter" && navigate(`/incidents/${i.id}`)}>
                     <td style={{ width: 120 }}><Severity level={i.severity} /></td>
                     <td className="mono num" style={{ width: 60, fontSize: 18, color: "var(--ink)" }}>{i.score}</td>
-                    <td>
+                    <td className="fill">
                       {i.title}
                       {(i.background || i.source) && (
                         <span className="label" style={{ marginLeft: 10 }}>

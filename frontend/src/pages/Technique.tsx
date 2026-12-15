@@ -5,6 +5,7 @@ import { ErrorLine, Loading, PageHead, Section } from "../components/ui";
 import { stage, years } from "../lib/format";
 import type { TechniqueDetail } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 export default function Technique() {
   const { id = "" } = useParams();
@@ -12,7 +13,7 @@ export default function Technique() {
   const query = useQuery<TechniqueDetail>(valid ? `/techniques/${id.toUpperCase()}` : null);
   const t = query.data;
 
-  if (!valid) return <div className="page"><ErrorLine message="technique ids look like T1110 or T1110.003" /></div>;
+  if (!valid || query.missing) return <NotFound what="technique" back={["/attack", "all techniques"]} hint="technique ids look like T1110 or T1110.003." />;
 
   return (
     <div className="page">

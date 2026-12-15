@@ -92,7 +92,7 @@ function Checks({ d }: { d: Data }) {
 
       <Check
         question="is it part of something bigger?"
-        answer={d.linked.length === 0 ? "no other incident shares an address, an account, or a host around that time." : `${d.linked.length} other incidents are connected:`}
+        answer={d.linked.length === 0 ? "no other incident shares an address, an account, or a host around that time." : d.linked.length === 1 ? "1 other incident is connected:" : `${d.linked.length} other incidents are connected:`}
       >
         {d.linked.length > 0 && (
           <ul className="facts">
@@ -120,7 +120,7 @@ function Leads({ d }: { d: Data }) {
         would show up as new incidents. the others need a look outside these logs.
       </p>
       <div className="table-wrap">
-        <table>
+        <table className="wide">
           <thead>
             <tr><th>technique</th><th>stage</th><th>done by</th><th>in these logs</th></tr>
           </thead>

@@ -82,6 +82,27 @@ select {
   outline-offset: 2px;
 }
 
+/* the first tab stop jumps past the navigation, visible only when it has focus */
+.skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 12px/1 var(--mono);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.main:focus {
+  outline: none;
+}
+
 .mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -95,7 +116,8 @@ select {
 }
 
 /* names that are written in capitals everywhere else, like T1110 */
-.label.exact {
+.label.exact,
+.label .exact {
   text-transform: none;
 }
 
@@ -293,6 +315,8 @@ select {
 
 .section-head {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 14px;
@@ -433,6 +457,7 @@ select {
 .status {
   font: 400 12px/1 var(--mono);
   color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .status[data-status="open"] {
@@ -895,6 +920,16 @@ td.truncate {
 
 td .sub.truncate {
   max-width: 560px;
+}
+
+/* the main column of a list takes the space the others leave, and cuts its summary short */
+td.fill {
+  width: 100%;
+  max-width: 0;
+}
+
+td.fill .sub.truncate {
+  max-width: none;
 }
 
 tr.tall td {
@@ -1610,4 +1645,13 @@ code.block {
 
 .library .sub {
   display: block;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* a table with prose in its cells scrolls on a phone instead of squeezing every column */
+table.wide {
+  min-width: 680px;
 }

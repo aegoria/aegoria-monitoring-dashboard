@@ -6,6 +6,7 @@ import { NamedLinks, ReportList } from "../components/library";
 import { ErrorLine, Loading, PageHead, Section } from "../components/ui";
 import type { SoftwareDetail as Software } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 // one piece of malware or one tool attackers use, what it does, and who uses it
 export default function SoftwareDetail() {
@@ -13,7 +14,7 @@ export default function SoftwareDetail() {
   const valid = /^S\d{4}$/.test(id);
   const query = useQuery<Software>(valid ? `/software/${id}` : null);
   const s = query.data;
-  if (!valid) return <div className="page"><ErrorLine message="software ids look like S0154" /></div>;
+  if (!valid || query.missing) return <NotFound what="software" back={["/library", "the library"]} hint="software ids look like S0154." />;
   return (
     <div className="page">
       <PageHead title={s?.name ?? "software"}

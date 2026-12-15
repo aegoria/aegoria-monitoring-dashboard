@@ -1,4 +1,4 @@
-import { fmtDateTime, stage } from "../lib/format";
+import { count, fmtDateTime, stage } from "../lib/format";
 import type { Finding } from "../lib/types";
 
 // att&ck 20 tactics in the order an attack usually goes through them
@@ -37,7 +37,7 @@ export function Lanes({ findings, onPick }: { findings: Finding[]; onPick: (id: 
         const left = percent(f.first_seen);
         return (
           <button key={f.id} onClick={() => onPick(f.id)}
-            title={`${fmtDateTime(f.first_seen)} to ${fmtDateTime(f.last_seen)} utc, ${f.count} events`}>
+            title={`${fmtDateTime(f.first_seen)} to ${fmtDateTime(f.last_seen)} utc, ${count(f.count, "event")}`}>
             <span className="truncate">{f.title}</span>
             <span className="lane">
               <i style={{ left: `${left}%`, width: `${percent(f.last_seen) - left}%`, background: `var(--sev-${f.severity})` }} />

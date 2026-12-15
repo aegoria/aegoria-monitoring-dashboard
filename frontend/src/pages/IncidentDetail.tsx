@@ -8,6 +8,7 @@ import { api, requestText } from "../lib/api";
 import { downloadFile, fmtDateTime, VERDICT_NAMES, fmtNumber, fmtRelative, fmtScore, fmtSpan } from "../lib/format";
 import type { Finding, IncidentDetail as Incident, IncidentEvent, IncidentStatus } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 const ACTIONS: Record<IncidentStatus, { to: IncidentStatus; label: string; primary?: boolean }[]> = {
   open: [{ to: "dismissed", label: "dismiss" }, { to: "resolved", label: "resolve" }],
@@ -104,7 +105,7 @@ export default function IncidentDetail() {
   const [error, setError] = useState<string | null>(null);
   const i = query.data;
 
-  if (!valid) return <div className="page"><ErrorLine message="incident id must be a number" /></div>;
+  if (!valid || query.missing) return <NotFound what="incident" back={["/incidents", "all incidents"]} hint="incident ids are numbers, like /incidents/12." />;
 
   const setStatus = async (status: IncidentStatus) => {
     setBusy(true);

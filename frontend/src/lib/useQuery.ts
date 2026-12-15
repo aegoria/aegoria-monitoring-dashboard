@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { api } from "./api";
+import { api, type ApiError } from "./api";
 import { useLive } from "./live";
 
 interface QueryState<T> {
   key: string | null;
   data: T | null;
   error: string | null;
+  status: number | null;
 }
 
 type Params = Record<string, string | number | undefined | null>;
@@ -19,17 +20,17 @@ export function useQuery<T>(path: string | null, params: Params = {}) {
   const paramKey = JSON.stringify(params);
   const { version } = useLive();
   const requestKey = path ? `${path}?${paramKey}#${tick}.${version}` : null;
-  const [state, setState] = useState<QueryState<T>>({ key: null, data: null, error: null });
+  const [state, setState] = useState<QueryState<T>>({ key: null, data: null, error: null, status: null });
 
   useEffect(() => {
     if (!path || !requestKey) return;
     const controller = new AbortController();
     api
       .get<T>(path, JSON.parse(paramKey) as Params, controller.signal)
-      .then((data) => setState({ key: requestKey, data, error: null }))
+      .then((data) => setState({ key: requestKey, data, error: null, status: 200 }))
       .catch((err: Error) => {
         if (err.name === "AbortError") return;
-        setState((prev) => ({ ...prev, key: requestKey, error: err.message }));
+        setState((prev) => ({ ...prev, key: requestKey, error: err.message, status: (err as ApiError).status ?? null }));
       });
     return () => controller.abort();
   }, [path, paramKey, requestKey]);
@@ -39,6 +40,8 @@ export function useQuery<T>(path: string | null, params: Params = {}) {
   return {
     data: state.data,
     error: state.error,
+    // the server says the thing does not exist: retrying will not help
+    missing: state.status === 404,
     loading: requestKey !== null && state.key !== requestKey,
     reload,
     setData
