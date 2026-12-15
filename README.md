@@ -2,6 +2,8 @@
 
 the storage and web console for [aegoria](https://github.com/aegoria). the pipeline posts its reports here, they're stored in postgres, and the console lets you work through the results: incidents with their evidence, alerts, raw events, devices and past reports. it updates by itself while an attack is going on.
 
+new here? [WALKTHROUGH.md](WALKTHROUGH.md) explains it step by step, starting with how to run it.
+
 ![overview page](docs/overview.png)
 
 ## how it works
@@ -61,11 +63,14 @@ the frontend needs no configuration for local use. if the api runs somewhere els
 ## the console
 
 - **overview** shows the latest risk score and how it developed, the ai verdict, activity over the last two weeks, and the active incidents.
-- **incidents** is where the work happens. each one is a whole attack: how far it got, what happened when, the log lines that prove it, what to do, and what the ai model thinks. take it on, write notes, and resolve or dismiss it. resolving closes its alerts too.
+- **incidents** is where the work happens. each one is a whole attack: how far it got, what happened when, the log lines that prove it, what to do, and what the ai model thinks. resolving or dismissing it closes its alerts too. the **report** button downloads the whole incident as a markdown file.
+- **investigate** takes an incident and does the first hour of work. it answers, from the stored logs: did anyone get in, had that account used that address before, did it keep using it later, what happened in the next 24 hours, and which other incidents share an address, an account or a host. from that it gives a first opinion (real attack, false alarm or expected activity) with its reasons. it lists what real attackers who did the same went on to do, and whether this system would see it. the advice becomes a checklist, every step is recorded with who did it, and the incident is closed with a verdict.
 - **alerts** are the single findings, plus events only the ai model objected to, with its reasons. filter them, export them as csv, or open one in a side panel.
 - **techniques** sorts everything found into the stages of the mitre att&ck matrix. each technique has its own page: what it is, how to defend against it, and which real attacks used it.
 - **cases** are 54 real attacks that were investigated and published, from the solarwinds compromise to the attacks on ukraine's power grid, told step by step. it shows which steps this system would recognize, and every incident lists the cases that used the same techniques, because what came next in them is worth checking for.
-- **addresses** lists every address that logged in or tried to, those that got in first: which accounts it tried, when, and which incidents it is part of.
+- **groups** are 174 groups behind real attacks, with the techniques each is known to use, their tools, and how many of those techniques were seen here. malware and tools have pages too.
+- **library** holds the 1,699 published reports all of that is based on, by security companies, governments and researchers, searchable and linked to the original.
+- **addresses** lists every address that logged in or tried to, those that got in first: which accounts it tried, when, and which incidents it is part of. **blocklist** downloads the addresses that kept failing and never got in, plus those of incidents judged real attacks.
 - **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
 - **devices** lists each machine seen in the data, with links to its logs and alerts.
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
@@ -75,9 +80,15 @@ an internet facing server is guessed at all day by strangers. when three or more
 
 press `/` or ctrl k anywhere to search incidents, alerts, devices and addresses. filters are kept in the url, so a filtered view can be bookmarked or sent to someone.
 
+investigating an incident: the checks, the first opinion and what to look for next.
+
+![an investigation](docs/investigation.png)
+
 | | |
 | :-: | :-: |
-| ![incident](docs/incident.png) | ![techniques](docs/techniques.png) |
+| ![overview](docs/overview.png) | ![incident](docs/incident.png) |
+| ![a threat group](docs/group.png) | ![the report library](docs/library.png) |
+| ![a real attack, step by step](docs/case.png) | ![techniques](docs/techniques.png) |
 | ![alerts](docs/alerts.png) | ![report](docs/report.png) |
 
 the interface is deliberately plain: dark, monochrome, on a fixed grid, with numbers set in a monospace font. the only colour is severity: a single red that gets brighter as severity rises, from a dim oxblood for low to a full signal red for critical. info stays grey. it's always shown next to tick marks and a text label, so it still reads for colour blind users and in print.
@@ -103,7 +114,12 @@ the interface is deliberately plain: dark, monochrome, on a fixed grid, with num
 | get | `/dashboard/summary`, `/dashboard/activity` | signed in |
 | get | `/attack`, `/search?q=`, `/system` | signed in |
 | get | `/cases`, `/cases/:id`, `/techniques/:id` | signed in |
-| get | `/addresses`, `/addresses/:ip` | signed in |
+| get | `/groups`, `/groups/:id`, `/software/:id`, `/library` | signed in |
+| get | `/addresses`, `/addresses/:ip`, `/addresses/blocklist` | signed in |
+| get, post | `/incidents/:id/investigation` | signed in |
+| post, patch | `/incidents/:id/steps`, `/incidents/:id/steps/:step` | signed in |
+| post | `/incidents/:id/verdict` | signed in |
+| get | `/incidents/:id/report` | signed in, markdown |
 | get, delete | `/imports`, `/imports/:source` | signed in |
 | get | `/live` | signed in, server sent events |
 
@@ -161,7 +177,7 @@ docs/              screenshots
 
 ## outside data
 
-`backend/data/attack.json` holds the techniques, defenses and campaigns of [mitre att&ck](https://attack.mitre.org) 20.1. it is built by `backend/scripts/build-attack.mjs` from one pinned release, checked against its sha256. att&ck may be used and shared with mitre's notice, which is in `backend/data/NOTICE.md` and on every page that shows it. two kinds of entries are left out on purpose: campaigns without any technique, and entries naming vendors of tools used to build this project.
+`backend/data/attack.json` holds the techniques, defenses, campaigns, groups, software and the published reports behind them, from [mitre att&ck](https://attack.mitre.org) 20.1. it is built by `backend/scripts/build-attack.mjs` from one pinned release, checked against its sha256. att&ck may be used and shared with mitre's notice, which is in `backend/data/NOTICE.md` and on every page that shows it. two kinds of entries are left out on purpose: campaigns and groups without any technique, and entries naming vendors of tools used to build this project.
 
 ## credits
 

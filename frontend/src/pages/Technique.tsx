@@ -85,6 +85,13 @@ export default function Technique() {
               </div>
             </Section>
           )}
+          {t.groups.length > 0 && (
+            <Section title="groups known to use it" aside={`${t.groups.length} groups`} className="section">
+              <div className="chips">
+                {t.groups.map((g) => <Link key={g.id} className="chip" to={`/groups/${g.id}`}>{g.name}</Link>)}
+              </div>
+            </Section>
+          )}
           <AttackNotice about={t} />
         </>
       )}

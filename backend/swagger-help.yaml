@@ -432,6 +432,82 @@ paths:
         "201": { description: the incident with the new note }
         "404": { description: no such incident }
 
+  /incidents/{id}/investigation:
+    get:
+      tags: [incidents]
+      summary: the checks on an incident, a first opinion with its reasons, leads and the checklist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: the investigation }
+        "404": { description: no such incident }
+    post:
+      tags: [incidents]
+      summary: start investigating. takes the incident, sets it to investigating and makes the checklist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: the investigation }
+        "404": { description: no such incident }
+
+  /incidents/{id}/steps:
+    post:
+      tags: [incidents]
+      summary: add a step to the checklist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [title], properties: { title: { type: string, maxLength: 300 } } }
+      responses:
+        "201": { description: the investigation }
+
+  /incidents/{id}/steps/{step}:
+    patch:
+      tags: [incidents]
+      summary: mark a step done or not done
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: step, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [done], properties: { done: { type: boolean } } }
+      responses:
+        "200": { description: the investigation }
+        "404": { description: no such step }
+
+  /incidents/{id}/verdict:
+    post:
+      tags: [incidents]
+      summary: close the incident with a verdict. a false alarm is dismissed, the others resolved
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict]
+              properties:
+                verdict: { type: string, enum: [attack, false_alarm, expected] }
+                summary: { type: string, maxLength: 2000 }
+      responses:
+        "200": { description: the incident }
+
+  /incidents/{id}/report:
+    get:
+      tags: [incidents]
+      summary: the whole incident and its investigation as a markdown file
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: text/markdown }
+
   /attack:
     get:
       tags: [incidents]
@@ -478,6 +554,57 @@ paths:
       responses:
         "200": { description: the technique }
         "404": { description: no such technique }
+
+  /groups:
+    get:
+      tags: [cases]
+      summary: groups behind real attacks, and how many of their techniques were seen here
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
+      responses:
+        "200": { description: "about and items" }
+
+  /groups/{id}:
+    get:
+      tags: [cases]
+      summary: one group, what it does step by step, its tools, its real attacks and the reports about it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, example: G0016 } }
+      responses:
+        "200": { description: the group }
+        "404": { description: no such group }
+
+  /software/{id}:
+    get:
+      tags: [cases]
+      summary: one piece of malware or a tool, its techniques and who uses it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, example: S0154 } }
+      responses:
+        "200": { description: the software }
+        "404": { description: no such software }
+
+  /library:
+    get:
+      tags: [cases]
+      summary: the published reports behind the cases, groups and software, newest first
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: year, in: query, schema: { type: integer } }
+        - { name: about, in: query, description: a case, group or software id, schema: { type: string, example: G0016 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200": { description: "about, total, years and items" }
+
+  /addresses/blocklist:
+    get:
+      tags: [addresses]
+      summary: a text file of addresses to block, one a line with the reason as a comment
+      parameters:
+        - { name: failures, in: query, description: failed logins needed when the address never got in, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: text/plain }
 
   /addresses:
     get:

@@ -7,6 +7,7 @@ const ACTIVE = ["open", "investigating"];
 const COLUMNS = `
   i.id, i.title, i.summary, i.severity, i.score, i.status, i.hosts, i.techniques,
   i.first_seen, i.last_seen, i.event_count, i.report_id, i.created_at, i.updated_at, i.background, i.source,
+  i.assignee, i.investigation_started, i.verdict,
   COALESCE(i.payload -> 'tactics', '[]'::jsonb) AS tactics,
   COALESCE(i.payload -> 'source_ips', '[]'::jsonb) AS source_ips,
   COALESCE(i.payload -> 'users', '[]'::jsonb) AS users,
@@ -88,7 +89,11 @@ export const changeIncidentStatus = async (id, status, author) => {
     const { rows } = await client.query("SELECT status FROM incidents WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) return false;
     if (rows[0].status === status) return true;
-    await client.query("UPDATE incidents SET status = $2, updated_at = NOW() WHERE id = $1", [id, status]);
+    // a verdict belongs to a closed incident. reopening it means the question is open again
+    await client.query(
+      "UPDATE incidents SET status = $2::varchar, verdict = CASE WHEN $2::varchar IN ('open', 'investigating') THEN NULL ELSE verdict END, updated_at = NOW() WHERE id = $1",
+      [id, status]
+    );
     await client.query(
       "INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'status', $2, $3)",
       [id, author, `${rows[0].status} to ${status}`]

@@ -2,15 +2,17 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { KillChain, Lanes } from "../components/incident";
+import { Investigation } from "../components/investigation";
 import { Empty, ErrorLine, Loading, PageHead, Reasons, Section, Severity, Status } from "../components/ui";
-import { api } from "../lib/api";
-import { fmtDateTime, fmtNumber, fmtRelative, fmtScore, fmtSpan } from "../lib/format";
+import { api, requestText } from "../lib/api";
+import { downloadFile, fmtDateTime, VERDICT_NAMES, fmtNumber, fmtRelative, fmtScore, fmtSpan } from "../lib/format";
 import type { Finding, IncidentDetail as Incident, IncidentEvent, IncidentStatus } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
 const ACTIONS: Record<IncidentStatus, { to: IncidentStatus; label: string; primary?: boolean }[]> = {
-  open: [{ to: "dismissed", label: "dismiss" }, { to: "resolved", label: "resolve" }, { to: "investigating", label: "investigate", primary: true }],
-  investigating: [{ to: "dismissed", label: "dismiss" }, { to: "resolved", label: "resolve", primary: true }],
+  open: [{ to: "dismissed", label: "dismiss" }, { to: "resolved", label: "resolve" }],
+  // an investigation is closed with a verdict, in its own panel
+  investigating: [],
   resolved: [{ to: "open", label: "reopen" }],
   dismissed: [{ to: "open", label: "reopen" }]
 };
@@ -115,6 +117,27 @@ export default function IncidentDetail() {
       setBusy(false);
     }
   };
+  // takes the incident, runs the checks and makes the checklist
+  const investigate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/incidents/${id}/investigation`, {});
+      query.reload();
+      setTimeout(() => document.querySelector(".investigation")?.scrollIntoView({ behavior: "smooth" }), 300);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const report = async () => {
+    try {
+      downloadFile(`incident-${id}.md`, await requestText(`/incidents/${id}/report`), "text/markdown");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
   const pick = (finding: string) => {
     setOpen(finding);
     document.getElementById(`finding-${finding}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -125,10 +148,15 @@ export default function IncidentDetail() {
       <PageHead
         title={i ? i.title : "incident"}
         meta={i ? <>incident #{i.id} / <Status status={i.status} /> / updated {fmtRelative(i.updated_at)}
-          {i.background && " / background"}{i.source && ` / imported from ${i.source}`}</> : "loading"}
-        actions={i && ACTIONS[i.status].map((a) => (
-          <button key={a.to} className={a.primary ? "btn primary" : "btn"} disabled={busy} onClick={() => setStatus(a.to)}>{a.label}</button>
-        ))}
+          {i.background && " / background"}{i.source && ` / imported from ${i.source}`}
+          {i.verdict && ` / ${VERDICT_NAMES[i.verdict]}`}{i.assignee && ` / ${i.assignee}`}</> : "loading"}
+        actions={i && <>
+          <button className="btn" onClick={report}>report</button>
+          {ACTIONS[i.status].map((a) => (
+            <button key={a.to} className={a.primary ? "btn primary" : "btn"} disabled={busy} onClick={() => setStatus(a.to)}>{a.label}</button>
+          ))}
+          {i.status === "open" && <button className="btn primary" disabled={busy} onClick={investigate}>investigate</button>}
+        </>}
       />
       {error && <ErrorLine message={error} />}
       {query.error && <ErrorLine message={query.error} onRetry={query.reload} />}
@@ -180,6 +208,8 @@ export default function IncidentDetail() {
             </div>
           </div>
 
+          {(i.status === "investigating" || i.investigation_started) && <Investigation incident={i} onDecided={query.setData} />}
+
           <Section title="evidence" aside={`${i.findings.length} findings / select one for its log lines`} className="section">
             {i.findings.length === 0 && <Empty title="no evidence stored" />}
             <ol className="findings">
@@ -193,9 +223,12 @@ export default function IncidentDetail() {
 
           <div className="grid section">
             <div className="span-7">
-              <Section title="what to do">
-                <ol className="numbered">{i.recommendations.map((r) => <li key={r}>{r}</li>)}</ol>
-              </Section>
+              {/* during an investigation the advice is its checklist */}
+              {!i.investigation_started && (
+                <Section title="what to do">
+                  <ol className="numbered">{i.recommendations.map((r) => <li key={r}>{r}</li>)}</ol>
+                </Section>
+              )}
               {i.ai && (
                 <Section title="second opinion" aside={`ai score ${fmtScore(i.ai.ai_score)}`} className="section tight">
                   <p className="prose" style={{ marginTop: 0 }}>

@@ -67,6 +67,15 @@ export async function openStream(path: string, signal: AbortSignal) {
   return response.body;
 }
 
+// a file the api writes, such as an incident report, read as text
+export async function requestText(path: string): Promise<string> {
+  const token = session.get();
+  const response = await fetch(`${BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (response.status === 401 && token) onUnauthorized();
+  if (!response.ok) throw new ApiError(response.status, `request failed (${response.status})`);
+  return response.text();
+}
+
 export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>(withQuery(path, query), { signal }),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),

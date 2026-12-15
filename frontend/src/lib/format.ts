@@ -93,3 +93,11 @@ export const years = (from: string | null, to: string | null) => {
   const b = to?.slice(0, 4);
   return !a ? "-" : !b || a === b ? a : `${a} to ${b}`;
 };
+
+// what an investigation decided, in words
+export const VERDICT_NAMES: Record<"attack" | "false_alarm" | "expected" | "unclear", string> = {
+  attack: "real attack",
+  false_alarm: "false alarm",
+  expected: "expected activity",
+  unclear: "not clear yet"
+};

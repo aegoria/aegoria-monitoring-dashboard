@@ -1,6 +1,6 @@
 import db from "../db/db.js";
 import { parseText } from "../lib/http.js";
-import { listCases } from "./caseService.js";
+import { listCases, listGroups } from "./caseService.js";
 
 // a few of everything, for the console's quick search
 export const searchRoute = async (req, res) => {
@@ -27,5 +27,8 @@ export const searchRoute = async (req, res) => {
   const cases = (await listCases({ q })).items
     .slice(0, 4)
     .map((c) => ({ kind: "case", id: c.id, title: c.name, hint: c.first_seen?.slice(0, 4) ?? "" }));
-  return res.json([...rows, ...cases]);
+  const groups = (await listGroups({ q })).items
+    .slice(0, 3)
+    .map((g) => ({ kind: "group", id: g.id, title: g.name, hint: g.aliases.slice(0, 2).join(", ") }));
+  return res.json([...rows, ...cases, ...groups]);
 };

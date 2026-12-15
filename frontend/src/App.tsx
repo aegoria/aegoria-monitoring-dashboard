@@ -9,6 +9,10 @@ import Alerts from "./pages/Alerts";
 import Attack from "./pages/Attack";
 import CaseDetail from "./pages/CaseDetail";
 import Cases from "./pages/Cases";
+import GroupDetail from "./pages/GroupDetail";
+import Groups from "./pages/Groups";
+import Library from "./pages/Library";
+import SoftwareDetail from "./pages/SoftwareDetail";
 import Devices from "./pages/Devices";
 import IncidentDetail from "./pages/IncidentDetail";
 import Incidents from "./pages/Incidents";
@@ -49,6 +53,10 @@ export default function App() {
             <Route path="attack/:id" element={<Technique />} />
             <Route path="cases" element={<Cases />} />
             <Route path="cases/:id" element={<CaseDetail />} />
+            <Route path="groups" element={<Groups />} />
+            <Route path="groups/:id" element={<GroupDetail />} />
+            <Route path="software/:id" element={<SoftwareDetail />} />
+            <Route path="library" element={<Library />} />
             <Route path="addresses" element={<Addresses />} />
             <Route path="addresses/:ip" element={<AddressDetail />} />
             <Route path="alerts" element={<Alerts />} />

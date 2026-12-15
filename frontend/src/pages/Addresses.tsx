@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { Empty, ErrorLine, Loading, PageHead, Pager, Segmented } from "../components/ui";
-import { fmtDateTime, fmtNumber, fmtSpan } from "../lib/format";
+import { requestText } from "../lib/api";
+import { downloadFile, fmtDateTime, fmtNumber, fmtSpan } from "../lib/format";
 import type { Address, Page } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
@@ -13,6 +14,16 @@ export default function Addresses() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const gotIn = params.get("got_in") === "true";
+  const [failed, setFailed] = useState<string | null>(null);
+  // a text file for a firewall: one address a line, with the reason as a comment
+  const blocklist = async () => {
+    setFailed(null);
+    try {
+      downloadFile("blocklist.txt", await requestText("/addresses/blocklist"), "text/plain");
+    } catch (err) {
+      setFailed((err as Error).message);
+    }
+  };
   const [search, setSearch] = useState(params.get("q") ?? "");
   const q = useDebounced(search);
   const [offset, setOffset] = useState(0);
@@ -20,7 +31,8 @@ export default function Addresses() {
 
   return (
     <div className="page">
-      <PageHead title="addresses" meta={list.data ? `${fmtNumber(list.data.total)} addresses / those that got in first` : "loading"} />
+      <PageHead title="addresses" meta={list.data ? `${fmtNumber(list.data.total)} addresses / those that got in first` : "loading"}
+        actions={<button className="btn" onClick={() => void blocklist()} title="addresses with 10 or more failed logins that never got in, and those of real attacks">blocklist</button>} />
 
       <div className="toolbar">
         <Segmented<"all" | "in"> label="addresses" value={gotIn ? "in" : "all"}
@@ -30,6 +42,7 @@ export default function Addresses() {
           onChange={(e) => { setSearch(e.target.value); setOffset(0); }} aria-label="search addresses" />
       </div>
 
+      {failed && <ErrorLine message={failed} />}
       {list.error && <ErrorLine message={list.error} onRetry={list.reload} />}
       {!list.data && list.loading && <Loading rows={8} />}
       {list.data && list.data.items.length === 0 && (

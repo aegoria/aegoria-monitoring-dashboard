@@ -9,7 +9,8 @@ const TARGET: Record<SearchHit["kind"], (id: string) => string> = {
   alert: (id) => `/alerts?status=all&focus=${id}`,
   device: (id) => `/logs?device=${encodeURIComponent(id)}`,
   address: (id) => `/addresses/${id}`,
-  case: (id) => `/cases/${id}`
+  case: (id) => `/cases/${id}`,
+  group: (id) => `/groups/${id}`
 };
 
 // jump to a page, or to anything with a matching name, address or user

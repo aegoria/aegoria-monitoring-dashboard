@@ -56,7 +56,8 @@ after(async () => {
 
 test("everything but health and sign in needs a session", async () => {
   for (const path of ["/incidents", "/alerts", "/logs", "/devices", "/reports", "/reports/1", "/dashboard/summary", "/attack",
-    "/search?q=a", "/system", "/live", "/cases", "/cases/C0024", "/techniques/T1110", "/addresses", "/imports"]) {
+    "/search?q=a", "/system", "/live", "/cases", "/cases/C0024", "/techniques/T1110", "/addresses", "/imports",
+    "/groups", "/groups/G0016", "/software/S0154", "/library", "/addresses/blocklist", "/incidents/1/investigation", "/incidents/1/report"]) {
     assert.equal((await call(path, { as: null })).status, 401, path);
     assert.equal((await call(path, { as: `${token}x` })).status, 401, path);
   }
@@ -327,4 +328,109 @@ test("strangers who only guessed are kept out of the way", async () => {
   const { body: summary } = await call("/dashboard/summary");
   assert.equal(summary.active_incidents, fixture.incidents.length - 1);
   assert.equal(summary.background_incidents, 1);
+});
+
+const takeover = async () => {
+  await ingest(sample());
+  return (await call("/incidents?q=host%20takeover")).body.items[0];
+};
+
+test("investigating takes the incident, checks the logs and makes a checklist", async () => {
+  const incident = await takeover();
+  const { status, body } = await call(`/incidents/${incident.id}/investigation`, { method: "POST" });
+  assert.equal(status, 200);
+  assert.equal(body.status, "investigating");
+  assert.equal(body.assignee, config.auth.username);
+  // the attacker got in as backup, from an address that account never used
+  const entry = body.got_in.find((g) => g.ip === "203.0.113.66");
+  assert.equal(entry.username, "backup");
+  assert.equal(entry.before, 0);
+  assert.equal(body.suggestion.verdict, "attack");
+  assert.ok(body.suggestion.reasons.some((r) => r.includes("never logged in from 203.0.113.66")));
+  assert.ok(body.leads.length > 0 && body.leads.every((l) => l.by.length > 0 && l.stage));
+  assert.ok(body.groups.length > 0 && body.cases.length > 0);
+  const detail = (await call(`/incidents/${incident.id}`)).body;
+  assert.equal(body.steps.length, detail.recommendations.length + 1);
+  // starting again changes nothing
+  const again = (await call(`/incidents/${incident.id}/investigation`, { method: "POST" })).body;
+  assert.equal(again.steps.length, body.steps.length);
+  assert.deepEqual(detail.notes.map((n) => n.kind), ["status", "assign"]);
+});
+
+test("the checklist and the verdict are kept, with who did what", async () => {
+  const incident = await takeover();
+  const started = (await call(`/incidents/${incident.id}/investigation`, { method: "POST" })).body;
+  const step = started.steps[0];
+  const done = (await call(`/incidents/${incident.id}/steps/${step.id}`, { method: "PATCH", body: { done: true } })).body;
+  assert.equal(done.steps[0].done_by, config.auth.username);
+  assert.ok(done.steps[0].done_at);
+  const added = await call(`/incidents/${incident.id}/steps`, { method: "POST", body: { title: "call the backup owner" } });
+  assert.equal(added.status, 201);
+  assert.equal(added.body.steps.at(-1).title, "call the backup owner");
+  assert.equal((await call(`/incidents/${incident.id}/steps/${step.id}`, { method: "PATCH", body: { done: "yes" } })).status, 400);
+  assert.equal((await call(`/incidents/${incident.id}/steps/999999`, { method: "PATCH", body: { done: true } })).status, 404);
+  assert.equal((await call(`/incidents/${incident.id}/verdict`, { method: "POST", body: { verdict: "maybe" } })).status, 400);
+
+  const closed = await call(`/incidents/${incident.id}/verdict`, { method: "POST", body: { verdict: "attack", summary: "backup was taken over" } });
+  assert.equal(closed.body.status, "resolved");
+  assert.equal(closed.body.verdict, "attack");
+  assert.ok(closed.body.notes.some((n) => n.kind === "verdict" && n.body === "real attack: backup was taken over"));
+  assert.ok(closed.body.notes.some((n) => n.kind === "step" && n.body.startsWith("done: ")));
+  assert.ok(closed.body.alerts.every((a) => a.status === "resolved"));
+
+  const report = await fetch(`${base}/incidents/${incident.id}/report`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(report.status, 200);
+  assert.match(report.headers.get("content-disposition"), /incident-\d+\.md/);
+  const text = await report.text();
+  assert.ok(text.startsWith(`# incident ${incident.id}: host takeover`));
+  assert.ok(text.includes("resolved, real attack") && text.includes("- [x] ") && text.includes("The MITRE Corporation"));
+
+  // an address of a real attack is on the blocklist, whatever its failures
+  const list = await (await fetch(`${base}/addresses/blocklist?failures=100000`, { headers: { Authorization: `Bearer ${token}` } })).text();
+  assert.ok(list.includes("203.0.113.66  # part of an incident judged a real attack"));
+  assert.ok(list.split("\n").filter((l) => l && !l.startsWith("#")).every((l) => !l.startsWith("10.")));
+
+  // reopening clears the verdict
+  const reopened = (await call(`/incidents/${incident.id}/status`, { method: "PATCH", body: { status: "open" } })).body;
+  assert.equal(reopened.verdict, null);
+});
+
+test("an owner who mistyped is told apart from a stranger", async () => {
+  const incident = await takeover();
+  // backup used that address on three earlier days
+  for (const day of [3, 2, 1]) {
+    await db.query(
+      `INSERT INTO audit_logs (machine_id, event_type, event_time, source_ip, username, outcome, severity, event_message)
+       VALUES ('web-prod-01', 'authentication', $1::timestamp - ($2 || ' days')::interval, '203.0.113.66', 'backup', 'success', 'low', '{}')`,
+      [incident.first_seen, day]
+    );
+  }
+  const { body } = await call(`/incidents/${incident.id}/investigation`);
+  assert.equal(body.got_in.find((g) => g.ip === "203.0.113.66").before, 3);
+  assert.ok(body.suggestion.reasons.some((r) => r.includes("already logged in from 203.0.113.66 3 times")));
+  assert.ok(body.usual_places.find((u) => u.username === "backup").places.some((p) => p.ip === "203.0.113.66"));
+  // the login during the incident is not one of the usual places, whatever time zone the api runs in
+  assert.equal(body.usual_places.find((u) => u.username === "backup").places.find((p) => p.ip === "203.0.113.66").times, 3);
+  // it went on to privilege escalation, so it is not called a false alarm
+  assert.notEqual(body.suggestion.verdict, "false_alarm");
+});
+
+test("threat groups, their software and the published reports", async () => {
+  const groups = (await call("/groups")).body;
+  assert.ok(groups.items.length > 150);
+  assert.ok(groups.about.reports > 1500);
+  const apt29 = (await call("/groups/G0016")).body;
+  assert.equal(apt29.name, "APT29");
+  assert.ok(apt29.techniques.length > 20 && apt29.techniques.every((t) => t.name && "seen_here" in t));
+  assert.ok(apt29.references.length > 5 && apt29.references.every((r) => r.url.startsWith("http")));
+  assert.ok(apt29.cases.some((c) => c.id === "C0024"));
+  const tool = (await call(`/software/${apt29.software[0].id}`)).body;
+  assert.ok(tool.groups.some((g) => g.id === "G0016"));
+  const library = (await call("/library?q=sandworm&limit=5")).body;
+  assert.ok(library.total > 0 && library.items.length <= 5);
+  assert.ok(library.items.every((r) => r.about.length > 0));
+  assert.equal((await call("/library?about=G0016")).body.total, apt29.references.length);
+  assert.equal((await call("/groups/X1")).status, 400);
+  assert.equal((await call("/groups/G9999")).status, 404);
+  assert.equal((await call("/library?year=abc")).status, 400);
 });

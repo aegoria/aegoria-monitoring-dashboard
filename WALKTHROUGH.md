@@ -1,0 +1,150 @@
+# aegoria-monitoring-dashboard walkthrough
+
+where aegoria's results live and get worked on: an api that stores every report in postgres, and a console in the browser to read and act on them.
+
+## 1. run it
+
+```bash
+cd backend && npm install && cp .env.example .env   # set the DB_ values, ADMIN_PASSWORD and the token
+npm start                                           # the api on http://localhost:3001
+cd ../frontend && npm install && npm run dev        # the console on http://localhost:5173
+npm test                                            # in backend: the api tests, on a real postgres
+```
+
+the simplest way is `./aegoria up` from the [organization repo](https://github.com/aegoria/.github), which starts this together with the engine and the ai model. sign in as `admin` with `ADMIN_PASSWORD` from `.env`.
+
+![an investigation](docs/investigation.png)
+
+## 2. the two halves
+
+```mermaid
+flowchart LR
+    pipeline[pipeline<br/>ai-model] -- report, with a token --> api[api<br/>node, express]
+    api --> db[(postgres)]
+    console[console<br/>react] -- "sign in, read, act" --> api
+    api -- "live: something changed" --> console
+    attack[(att&ck data<br/>backend/data)] --> api
+```
+
+| half | folder | built with | job |
+| :-- | :-- | :-- | :-- |
+| api | `backend/` | node, express, postgres | stores reports, answers the console, runs the investigation checks |
+| console | `frontend/` | react, typescript, vite | every page you see |
+
+## 3. how a report is stored
+
+the pipeline sends one json report. the api checks the token first, then splits the report into tables:
+
+| table | holds | one row is |
+| :-- | :-- | :-- |
+| `reports` | every pipeline run | one run |
+| `audit_logs` | events | one log line, with its address, account and outcome |
+| `alerts` | findings and the model's objections | one alert |
+| `incidents` | whole attacks | one incident, with its findings inside |
+| `incident_notes` | the history of an incident | a note, a status change, a tick, a verdict |
+| `investigation_steps` | the checklist | one step, and who did it when |
+
+every item comes with an id the engine computed from its content. the api uses those ids to **skip what it already has**, so the same log sent twice, or followed live, never shows up twice. when an attack grows, its incident is updated, not duplicated.
+
+when something is stored, the api tells every open console through a live connection, and the page reloads only what changed.
+
+## 4. the pages
+
+| page | shows | good for |
+| :-- | :-- | :-- |
+| overview | risk score, two weeks of activity, open incidents | the first look of the day |
+| incidents | every attack, worst first, background kept apart | knowing what needs work |
+| incident | how far it got, timeline, log lines, advice, ai view, similar real attacks | understanding one attack |
+| alerts | single findings, also those only the model raised | the details |
+| techniques | everything found, by att&ck stage | seeing the big picture |
+| cases | 54 real attacks, step by step | learning what comes next |
+| groups | 174 groups behind real attacks | reading about who does this |
+| library | 1,699 published reports | going to the original source |
+| addresses | everyone who logged in or tried | following one attacker |
+| logs, devices, reports | raw events, machines, runs | digging deeper |
+| system | services, model health, imports, data sources | checking that everything runs |
+
+press `/` anywhere to search. filters live in the address bar, so a filtered view can be bookmarked or sent.
+
+## 5. investigate, in detail
+
+the button on an incident page calls `POST /incidents/:id/investigation`. that:
+
+1. assigns the incident to you and sets it to investigating
+2. turns the incident's advice into a checklist
+3. runs the checks below, every time the page loads, so new logs are included
+
+| check | the question in sql, roughly |
+| :-- | :-- |
+| did anyone get in? | logins that worked from the incident's addresses |
+| known before? | for each of those, earlier logins of the same account from the same address |
+| known after? | later logins of the same account from the same address |
+| usual places | the addresses each account used most before the incident |
+| afterwards | what those accounts and addresses did in the next 24 hours, and on which other hosts |
+| connected | other incidents with the same address, the same account on the same host, or the same host that week |
+| what comes next | techniques that similar real attacks and groups used in later stages, and whether this system could see them |
+
+then a **first opinion**, with plain rules:
+
+| what the checks found | opinion |
+| :-- | :-- |
+| nobody got in, and nothing ran on the host | expected activity: block them if they keep coming |
+| nobody got in, but something ran on the host | real attack: find out who did it |
+| a new address got in and went further, or spread to other hosts | real attack: contain first |
+| the account uses that address, before or after, and nothing else happened | false alarm: probably the owner mistyped |
+| anything else | not clear: ask the owner of the account |
+
+you close it with a verdict: real attack, false alarm or expected activity. every tick, verdict and status change goes into the history, with who and when. `GET /incidents/:id/report` writes the whole story as a markdown file.
+
+code: `backend/src/services/investigationService.js` and `frontend/src/components/investigation.tsx`.
+
+## 6. the real attack data
+
+`backend/data/attack.json` (about 2.4 mb) holds mitre att&ck 20.1: 706 techniques, 44 defenses, 54 cases, 174 groups, 841 tools and malware, and 1,699 published reports.
+
+- it is built by `backend/scripts/build-attack.mjs` from one fixed release, checked against its sha256
+- att&ck may be used and shared with mitre's notice, which is on every page that shows it and in `backend/data/NOTICE.md`
+- the api reads it once and keeps it in memory: `backend/src/services/caseService.js`
+
+## 7. safety
+
+| what | how |
+| :-- | :-- |
+| sign in | one operator account, signed session tokens, 10 tries per 15 minutes |
+| reports in | a separate token, checked before anything is read |
+| queries | always with parameters, never glued together from input |
+| input | checked, bad input gets a clear 400, not a crash |
+| errors | details stay on the server, the browser sees a short message |
+| network | only the configured origins, localhost unless told otherwise |
+| database down | the api answers 503 and keeps running |
+
+## 8. explaining it in one minute
+
+1. the pipeline sends a report. the api stores it in postgres and skips anything it already has.
+2. the console shows it live: one incident per attack, with the proof.
+3. investigate answers the first questions from the logs and suggests a verdict with reasons.
+4. real attack data from mitre shows what similar attackers did next, and who they were.
+5. everything a person does is recorded, and can be downloaded as a report.
+
+## 9. files worth knowing
+
+```
+backend/
+  src/app.js                  middleware and routes
+  src/routes/                 one file per part of the api
+  src/services/               the sql behind each part
+    reportService.js          storing a report
+    incidentService.js        incidents, status, notes
+    investigationService.js   the checks, opinion, checklist, verdict, report file
+    caseService.js            att&ck: cases, groups, software, library
+    addressService.js         addresses and the blocklist
+  data/attack.json            the att&ck data
+  test/api.test.js            23 tests against a real postgres
+database/schema.sql           every table, applied on start
+frontend/src/
+  pages/                      one file per page
+  components/                 layout, charts, investigation panel
+  lib/                        api client, types, formatting
+  styles.css                  all the styling
+docs/                         the screenshots
+```
