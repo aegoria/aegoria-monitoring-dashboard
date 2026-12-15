@@ -382,7 +382,8 @@ test("the checklist and the verdict are kept, with who did what", async () => {
   assert.equal(report.status, 200);
   assert.match(report.headers.get("content-disposition"), /incident-\d+\.md/);
   const text = await report.text();
-  assert.ok(text.startsWith(`# incident ${incident.id}: host takeover`));
+  assert.ok(text.startsWith(`## incident ${incident.id}: host takeover`));
+  assert.ok(!/^# /m.test(text), "no top level heading");
   assert.ok(text.includes("resolved, real attack") && text.includes("- [x] ") && text.includes("The MITRE Corporation"));
 
   // an address of a real attack is on the blocklist, whatever its failures

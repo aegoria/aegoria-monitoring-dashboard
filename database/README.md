@@ -1,4 +1,4 @@
-# database
+## database
 
 the postgres schema and sample data for the dashboard.
 

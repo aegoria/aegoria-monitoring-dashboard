@@ -1,4 +1,6 @@
-# aegoria-monitoring-dashboard walkthrough
+created, written and tested by **Anshuman Krishna YADAV** and **Orlando KODJO**.
+
+## aegoria-monitoring-dashboard walkthrough
 
 where aegoria's results live and get worked on: an api that stores every report in postgres, and a console in the browser to read and act on them.
 
