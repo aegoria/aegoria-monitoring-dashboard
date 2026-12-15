@@ -95,6 +95,10 @@ export interface Incident {
   created_at: string;
   updated_at: string;
   ai: IncidentView | null;
+  // strangers who only guessed at passwords, put together per host and day
+  background: boolean;
+  // set when the logs were imported from another machine
+  source: string | null;
 }
 
 export interface IncidentPage extends Page<Incident> {
@@ -134,6 +138,98 @@ export interface IncidentDetail extends Incident {
   events: IncidentEvent[];
   alerts: { id: number; title: string; severity: Severity; status: AlertStatus; score: number | null; payload: AlertAnalysis | null }[];
   notes: Note[];
+  similar_cases: SimilarCase[];
+  technique_info: Record<string, { id: string; name: string; tactics: string[]; url: string } | null>;
+}
+
+// a real attack, investigated and published, from mitre att&ck
+export interface CaseSummary {
+  id: string;
+  name: string;
+  first_seen: string | null;
+  last_seen: string | null;
+  groups: string[];
+}
+
+export interface SimilarCase extends CaseSummary {
+  score: number;
+  shared: { id: string; ours: string; exact: boolean; name: string; how: string }[];
+}
+
+export interface CaseRow extends CaseSummary {
+  description: string;
+  techniques: number;
+  software: number;
+  tactics: string[];
+  seen_here: number;
+}
+
+export interface AttackAbout {
+  version: string;
+  source: string;
+  notice: string;
+  cases: number;
+  techniques: number;
+}
+
+export interface CaseDetail extends CaseSummary {
+  aliases: string[];
+  description: string;
+  url: string;
+  software: string[];
+  tactics: string[];
+  references: { name: string; url: string }[];
+  techniques: { id: string; name: string; tactics: string[]; how: string; seen_here: boolean }[];
+  notice: string;
+}
+
+export interface TechniqueDetail {
+  id: string;
+  name: string;
+  tactics: string[];
+  platforms: string[];
+  description: string;
+  url: string;
+  moved_from: string | null;
+  mitigations: { id: string; name: string; url: string }[];
+  parent: { id: string; name: string } | null;
+  subtechniques: { id: string; name: string }[];
+  cases: (CaseSummary & { how: string })[];
+  related_cases: CaseSummary[];
+  here: { incidents: number; active: number };
+  notice: string;
+}
+
+export interface Address {
+  ip: string;
+  events: number;
+  failures: number;
+  successes: number;
+  accounts: number;
+  hosts: string[];
+  first_seen: string | null;
+  last_seen: string | null;
+  incidents: number;
+}
+
+export interface AddressDetail extends Omit<Address, "incidents"> {
+  account_names: { username: string; attempts: number; successes: number }[];
+  days: { day: string; total: number; failures: number }[];
+  incidents: Pick<Incident, "id" | "title" | "severity" | "score" | "status" | "background" | "first_seen" | "last_seen">[];
+  recent: {
+    id: number; device_id: string; timestamp: string | null; event_type: string; severity: Severity;
+    username: string | null; outcome: string | null; summary: string | null; raw_log: string | null;
+  }[];
+}
+
+export interface ImportRow {
+  source: string;
+  reports: number;
+  imported_at: string | null;
+  incidents: number;
+  events: number;
+  first_seen: string | null;
+  last_seen: string | null;
 }
 
 export interface Technique {
@@ -148,7 +244,7 @@ export interface Technique {
 }
 
 export interface SearchHit {
-  kind: "incident" | "device" | "alert";
+  kind: "incident" | "device" | "alert" | "address" | "case";
   id: string;
   title: string | null;
   hint: string | null;
@@ -224,6 +320,7 @@ export interface Summary {
   open_alerts: number;
   alerts: number;
   active_incidents: number;
+  background_incidents: number;
   incidents: number;
   reports: number;
   alerts_by_severity: Partial<Record<Severity, number>>;
@@ -254,6 +351,7 @@ export interface ReportRow {
   ai_classification: string | null;
   ai_score: number | null;
   incidents: number;
+  source: string | null;
 }
 
 export interface TimelineEvent {

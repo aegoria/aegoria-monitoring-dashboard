@@ -11,6 +11,7 @@ import alertsRoutes from "./routes/alerts.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import devicesRoutes from "./routes/devices.js";
 import incidentsRoutes from "./routes/incidents.js";
+import libraryRoutes from "./routes/library.js";
 import logsRoutes from "./routes/logs.js";
 import reportsRoutes from "./routes/reports.js";
 import { fetchCoverage } from "./services/incidentService.js";
@@ -36,7 +37,7 @@ app.use(
   cors({
     origin: (origin, done) => done(null, !origin || config.corsOrigins.includes(origin)),
     allowedHeaders: ["Authorization", "Content-Type", "X-Aegoria-Token"],
-    methods: ["GET", "POST", "PATCH"]
+    methods: ["GET", "POST", "PATCH", "DELETE"]
   })
 );
 // reads its own body, and only after checking the token, so strangers cannot make the api parse 32mb
@@ -65,6 +66,7 @@ app.get("/attack", requireAuth, handle(async (req, res) => res.json(await fetchC
 app.get("/search", requireAuth, handle(searchRoute));
 app.get("/system", requireAuth, handle(async (req, res) => res.json(await fetchSystem())));
 app.get("/live", requireAuth, streamUpdates);
+app.use(requireAuth, libraryRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

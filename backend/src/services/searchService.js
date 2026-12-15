@@ -1,5 +1,6 @@
 import db from "../db/db.js";
 import { parseText } from "../lib/http.js";
+import { listCases } from "./caseService.js";
 
 // a few of everything, for the console's quick search
 export const searchRoute = async (req, res) => {
@@ -16,8 +17,15 @@ export const searchRoute = async (req, res) => {
      UNION ALL
      (SELECT 'alert', id::text, alert_type, severity FROM alerts
       WHERE position(lower($1) in lower(COALESCE(alert_type, '') || ' ' || COALESCE(description, ''))) > 0
-      ORDER BY (status = 'open') DESC, created_at DESC LIMIT 5)`,
+      ORDER BY (status = 'open') DESC, created_at DESC LIMIT 5)
+     UNION ALL
+     (SELECT 'address', source_ip, source_ip, COUNT(*)::text || ' events' FROM audit_logs
+      WHERE source_ip IS NOT NULL AND position($1 in source_ip) > 0
+      GROUP BY source_ip ORDER BY COUNT(*) DESC LIMIT 5)`,
     [q]
   );
-  return res.json(rows);
+  const cases = (await listCases({ q })).items
+    .slice(0, 4)
+    .map((c) => ({ kind: "case", id: c.id, title: c.name, hint: c.first_seen?.slice(0, 4) ?? "" }));
+  return res.json([...rows, ...cases]);
 };

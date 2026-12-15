@@ -92,7 +92,10 @@ export default function Overview() {
                 <div className="stat">
                   <div className="label">active incidents</div>
                   <div className="value">{fmtNumber(s.active_incidents)}</div>
-                  <div className="sub">of {fmtNumber(s.incidents)} found</div>
+                  <div className="sub">
+                    of {fmtNumber(s.incidents)} found
+                    {s.background_incidents > 0 && <>, <Link to="/incidents?kind=background">{fmtNumber(s.background_incidents)} background</Link></>}
+                  </div>
                 </div>
                 <div className="stat">
                   <div className="label">events</div>

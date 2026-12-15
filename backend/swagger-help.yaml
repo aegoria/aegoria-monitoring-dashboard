@@ -376,6 +376,8 @@ paths:
         - { name: severity, in: query, schema: { type: string, enum: [critical, high, medium, low, info] } }
         - { name: technique, in: query, description: an att&ck id. T1110 also finds T1110.001, schema: { type: string } }
         - { name: device, in: query, schema: { type: string } }
+        - { name: kind, in: query, description: attacks, or background guessing by strangers who got nowhere. both when left out, schema: { type: string, enum: [attacks, background] } }
+        - { name: source, in: query, description: only incidents from this import, schema: { type: string } }
         - { name: q, in: query, description: text in the title, summary, addresses or users, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
         - { name: offset, in: query, schema: { type: integer, default: 0 } }
@@ -440,11 +442,81 @@ paths:
   /search:
     get:
       tags: [system]
-      summary: a few matching incidents, devices and alerts
+      summary: a few matching incidents, devices, alerts, addresses and real attacks
       parameters:
         - { name: q, in: query, schema: { type: string } }
       responses:
         "200": { description: "a list of kind, id, title and hint" }
+
+  /cases:
+    get:
+      tags: [cases]
+      summary: real attacks from mitre att&ck, and how many of their techniques were seen here
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: technique, in: query, schema: { type: string, example: T1110 } }
+      responses:
+        "200": { description: "about (att&ck version and notice) and items" }
+
+  /cases/{id}:
+    get:
+      tags: [cases]
+      summary: one real attack, step by step
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, example: C0024 } }
+      responses:
+        "200": { description: the case, its techniques with what was done and whether it was seen here, and its sources }
+        "404": { description: no such case }
+
+  /techniques/{id}:
+    get:
+      tags: [cases]
+      summary: an att&ck technique, its defenses, the cases that used it and how often it was seen here
+      description: old technique ids that att&ck has renumbered are answered with the current one
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, example: T1110.003 } }
+      responses:
+        "200": { description: the technique }
+        "404": { description: no such technique }
+
+  /addresses:
+    get:
+      tags: [addresses]
+      summary: every address that logged in or tried to, those that got in first
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: got_in, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200": { description: a page of addresses }
+
+  /addresses/{ip}:
+    get:
+      tags: [addresses]
+      summary: what one address did, the accounts it tried and its incidents
+      parameters:
+        - { name: ip, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: the address }
+        "404": { description: never seen }
+
+  /imports:
+    get:
+      tags: [system]
+      summary: logs imported from other machines, by source
+      responses:
+        "200": { description: a list of sources with their counts }
+
+  /imports/{source}:
+    delete:
+      tags: [system]
+      summary: removes everything an import brought in
+      parameters:
+        - { name: source, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,39}$" } }
+      responses:
+        "200": { description: what was removed }
+        "404": { description: no such import }
 
   /system:
     get:

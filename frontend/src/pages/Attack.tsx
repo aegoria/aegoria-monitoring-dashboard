@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 
 import { TACTICS } from "../components/incident";
 import { Empty, ErrorLine, Loading, PageHead, Severity } from "../components/ui";
-import { fmtNumber } from "../lib/format";
+import { fmtNumber, stage } from "../lib/format";
 import type { Technique } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
@@ -10,13 +10,14 @@ import { useQuery } from "../lib/useQuery";
 export default function Attack() {
   const list = useQuery<Technique[]>("/attack");
   const rows = list.data ?? [];
-  const known = TACTICS.map((tactic) => ({ tactic, techniques: rows.filter((t) => t.tactic === tactic) }));
+  const known = TACTICS.map((tactic) => ({ tactic, techniques: rows.filter((t) => stage(t.tactic ?? "") === tactic) }));
   const stages = known.filter((s) => s.techniques.length > 0).length;
 
   return (
     <div className="page">
       <PageHead title="techniques"
-        meta={list.data ? `${rows.length} mitre att&ck techniques seen / ${stages} of ${TACTICS.length} stages` : "loading"} />
+        meta={list.data ? `${rows.length} mitre att&ck techniques seen / ${stages} of ${TACTICS.length} stages` : "loading"}
+        actions={<Link className="btn" to="/cases">real attacks</Link>} />
       {list.error && <ErrorLine message={list.error} onRetry={list.reload} />}
       {!list.data && list.loading && <Loading rows={6} />}
       {list.data && rows.length === 0 && (
@@ -28,7 +29,7 @@ export default function Attack() {
             <section key={tactic} aria-label={tactic}>
               <h2><span className="faint">{String(n + 1).padStart(2, "0")}</span>{tactic}</h2>
               {techniques.map((t) => (
-                <Link key={t.technique} to={`/incidents?status=all&technique=${t.technique}`} data-active={t.active > 0}>
+                <Link key={t.technique} to={`/attack/${t.technique}`} data-active={t.active > 0}>
                   <span className="label exact">{t.technique}</span>
                   <strong>{t.name}</strong>
                   <Severity level={t.severity} />

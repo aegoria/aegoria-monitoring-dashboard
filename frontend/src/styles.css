@@ -918,7 +918,7 @@ td a:hover {
 /* stages of an attack, left to right. reached ones light up */
 .chain {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(15, 1fr);
   gap: 2px;
 }
 
@@ -1376,4 +1376,63 @@ code.block {
   .login-art h1 { font-size: 44px; }
   .timeline li { grid-template-columns: 1fr; gap: 2px; }
   .bar-row { grid-template-columns: 110px 1fr 44px; }
+}
+
+/* real attacks, techniques and addresses */
+.lead {
+  max-width: 780px;
+  margin: -8px 0 28px;
+}
+
+.notice {
+  margin-top: 40px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cases {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cases li {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 2fr;
+  gap: 8px var(--gutter);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.cases li .prose {
+  grid-column: 2;
+  margin: 0;
+  font-size: 13px;
+}
+
+.refs {
+  margin: 0;
+  padding-left: 18px;
+  columns: 2;
+  color: var(--ink-3);
+}
+
+.refs li {
+  padding: 4px 0;
+  break-inside: avoid;
+}
+
+@media (max-width: 760px) {
+  .cases li {
+    grid-template-columns: 1fr;
+  }
+  .cases li .prose {
+    grid-column: 1;
+  }
+  .refs {
+    columns: 1;
+  }
+  .chain:not(.compact) > div span {
+    display: none;
+  }
 }

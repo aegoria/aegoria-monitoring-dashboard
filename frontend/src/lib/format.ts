@@ -83,3 +83,13 @@ export const downloadFile = (name: string, content: string, type: string) => {
   link.click();
   URL.revokeObjectURL(url);
 };
+
+// att&ck 20 split defense evasion. what aegoria filed under it was nearly always the impairing kind
+export const stage = (tactic: string) => (tactic === "defense evasion" ? "defense impairment" : tactic);
+
+// "2019 to 2021", for how long a real attack went on
+export const years = (from: string | null, to: string | null) => {
+  const a = from?.slice(0, 4);
+  const b = to?.slice(0, 4);
+  return !a ? "-" : !b || a === b ? a : `${a} to ${b}`;
+};

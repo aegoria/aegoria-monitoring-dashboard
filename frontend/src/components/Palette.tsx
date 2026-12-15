@@ -7,7 +7,9 @@ import { useDebounced, useQuery } from "../lib/useQuery";
 const TARGET: Record<SearchHit["kind"], (id: string) => string> = {
   incident: (id) => `/incidents/${id}`,
   alert: (id) => `/alerts?status=all&focus=${id}`,
-  device: (id) => `/logs?device=${encodeURIComponent(id)}`
+  device: (id) => `/logs?device=${encodeURIComponent(id)}`,
+  address: (id) => `/addresses/${id}`,
+  case: (id) => `/cases/${id}`
 };
 
 // jump to a page, or to anything with a matching name, address or user
@@ -54,7 +56,7 @@ export default function Palette({ pages, onClose }: { pages: readonly { to: stri
     <>
       <div className="scrim" onClick={onClose} />
       <div className="palette" role="dialog" aria-modal="true" aria-label="search">
-        <input autoFocus placeholder="search incidents, alerts, devices, addresses" value={text} maxLength={120}
+        <input autoFocus placeholder="search incidents, alerts, devices, addresses, real attacks" value={text} maxLength={120}
           role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={`palette-${active}`}
           onChange={(e) => { setText(e.target.value); setCursor(0); }} onKeyDown={onKeyDown} aria-label="search" />
         <ul id="palette-list" role="listbox">

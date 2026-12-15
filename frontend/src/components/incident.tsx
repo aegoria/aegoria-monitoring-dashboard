@@ -1,15 +1,18 @@
-import { fmtDateTime } from "../lib/format";
+import { fmtDateTime, stage } from "../lib/format";
 import type { Finding } from "../lib/types";
 
-// att&ck tactics in the order an attack usually goes through them
+// att&ck 20 tactics in the order an attack usually goes through them
 const TACTICS = [
-  "reconnaissance", "initial access", "execution", "persistence", "privilege escalation", "defense evasion",
-  "credential access", "discovery", "lateral movement", "command and control", "exfiltration", "impact"
+  "reconnaissance", "resource development", "initial access", "execution", "persistence", "privilege escalation",
+  "stealth", "defense impairment", "credential access", "discovery", "lateral movement", "collection",
+  "command and control", "exfiltration", "impact"
 ];
 export { TACTICS };
 
+
 // how far an attack got: one cell per stage, filled where something was found
-export function KillChain({ tactics, compact = false }: { tactics: string[]; compact?: boolean }) {
+export function KillChain({ tactics: given, compact = false }: { tactics: string[]; compact?: boolean }) {
+  const tactics = given.map(stage);
   const reached = TACTICS.filter((t) => tactics.includes(t));
   return (
     <div className={compact ? "chain compact" : "chain"} role="img" aria-label={`stages: ${reached.join(", ") || "none"}`}
