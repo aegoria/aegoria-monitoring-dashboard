@@ -266,6 +266,8 @@ select {
 
 .page-head .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -1435,4 +1437,177 @@ code.block {
   .chain:not(.compact) > div span {
     display: none;
   }
+}
+
+/* investigation --------------------------------------------------------- */
+
+.hot {
+  color: var(--sev-critical);
+}
+
+.opinion .verdict-name {
+  margin: 18px 0 14px;
+  font: 300 34px/1.1 var(--sans);
+  color: var(--ink);
+}
+
+.opinion[data-verdict="attack"] .verdict-name {
+  color: var(--sev-critical);
+}
+
+.opinion p {
+  margin: 14px 0 0;
+  color: var(--ink-2);
+}
+
+.reasons-list {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.reasons-list li + li {
+  margin-top: 6px;
+}
+
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.check > p {
+  margin: 8px 0 0;
+  color: var(--ink);
+}
+
+.facts {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.facts li + li {
+  margin-top: 6px;
+}
+
+.timeline.short {
+  max-height: 300px;
+  margin-top: 10px;
+}
+
+.steps {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.tick {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  background: none;
+  color: var(--ink);
+  font: 400 12px/1 var(--mono);
+  cursor: pointer;
+}
+
+.tick[aria-checked="true"] {
+  border-color: var(--ink-3);
+  background: var(--raised);
+}
+
+.steps .done {
+  color: var(--ink-4);
+  text-decoration: line-through;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.inline-form .input {
+  flex: 1;
+}
+
+.verdicts {
+  display: grid;
+  gap: 8px;
+}
+
+.verdict {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.verdict strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.verdict.on {
+  border-color: var(--ink-2);
+  background: var(--raised);
+}
+
+.verdict .sub {
+  display: block;
+  margin-top: 4px;
+}
+
+.progress {
+  height: 3px;
+  margin: 2px 0 4px;
+  background: var(--line);
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--ink-3);
+  transition: width 200ms var(--ease);
+}
+
+/* library --------------------------------------------------------------- */
+
+.library {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library li {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.library .sub {
+  display: block;
 }

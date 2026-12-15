@@ -97,6 +97,10 @@ export interface Incident {
   ai: IncidentView | null;
   // strangers who only guessed at passwords, put together per host and day
   background: boolean;
+  // who took it, since when, and what they decided
+  assignee: string | null;
+  investigation_started: string | null;
+  verdict: Verdict | null;
   // set when the logs were imported from another machine
   source: string | null;
 }
@@ -126,7 +130,7 @@ export interface IncidentEvent extends Omit<LogEntry, "user_id" | "report_id"> {
 
 export interface Note {
   id: number;
-  kind: "note" | "status";
+  kind: "note" | "status" | "step" | "verdict" | "assign";
   author: string;
   body: string;
   created_at: string;
@@ -169,6 +173,9 @@ export interface AttackAbout {
   source: string;
   notice: string;
   cases: number;
+  groups: number;
+  software: number;
+  reports: number;
   techniques: number;
 }
 
@@ -196,6 +203,7 @@ export interface TechniqueDetail {
   subtechniques: { id: string; name: string }[];
   cases: (CaseSummary & { how: string })[];
   related_cases: CaseSummary[];
+  groups: { id: string; name: string }[];
   here: { incidents: number; active: number };
   notice: string;
 }
@@ -244,7 +252,7 @@ export interface Technique {
 }
 
 export interface SearchHit {
-  kind: "incident" | "device" | "alert" | "address" | "case";
+  kind: "incident" | "device" | "alert" | "address" | "case" | "group";
   id: string;
   title: string | null;
   hint: string | null;
@@ -394,4 +402,123 @@ export interface ReportPayload {
 export interface ReportDetail extends Omit<ReportRow, "events_processed" | "ai_classification" | "ai_score" | "incidents"> {
   incident_links: Record<string, { id: number; status: IncidentStatus }>;
   payload: ReportPayload | null;
+}
+
+export type Verdict = "attack" | "false_alarm" | "expected";
+
+export interface Step {
+  id: number;
+  position: number;
+  title: string;
+  why: string | null;
+  added_by: string | null;
+  done_by: string | null;
+  done_at: string | null;
+}
+
+export interface Lead {
+  id: string;
+  name: string;
+  stage: string;
+  by: string[];
+  how: string;
+  detectable: boolean;
+  seen_nearby: boolean;
+}
+
+export interface GroupMatch {
+  id: string;
+  name: string;
+  aliases: string[];
+  score: number;
+  shared: { id: string; name: string; exact: boolean }[];
+}
+
+export interface Investigation {
+  incident_id: number;
+  status: IncidentStatus;
+  assignee: string | null;
+  started: string | null;
+  verdict: Verdict | null;
+  checked: { addresses: number; of_addresses: number; accounts: number; hours_after: number };
+  suggestion: { verdict: Verdict | "unclear"; reasons: string[]; advice: string };
+  got_in: { ip: string; username: string; host: string; times: number; first: string; last: string; before: number; later: number; first_ever: string }[];
+  usual_places: { username: string; places: { ip: string; times: number; last: string }[] }[];
+  afterwards: {
+    events: { id: number; device_id: string; timestamp: string; event_type: string; username: string | null; source_ip: string | null; severity: Severity; summary: string | null }[];
+    kinds: { kind: string; events: number }[];
+    hosts: { host: string; events: number }[];
+  };
+  linked: (Pick<Incident, "id" | "title" | "severity" | "score" | "status" | "background" | "first_seen" | "last_seen"> & {
+    same_address: boolean; same_account: boolean; same_host: boolean;
+  })[];
+  leads: Lead[];
+  groups: GroupMatch[];
+  cases: { id: string; name: string; score: number }[];
+  steps: Step[];
+}
+
+export interface Named {
+  id: string;
+  name: string;
+  kind: "group" | "software" | "case";
+}
+
+export interface PublishedReport {
+  key: string;
+  title: string;
+  by: string;
+  year: number | null;
+  date: string | null;
+  url: string;
+  site: string;
+}
+
+export interface GroupRow {
+  id: string;
+  name: string;
+  aliases: string[];
+  description: string;
+  techniques: number;
+  software: number;
+  reports: number;
+  tactics: string[];
+  seen_here: number;
+}
+
+export interface GroupDetail {
+  id: string;
+  name: string;
+  aliases: string[];
+  description: string;
+  url: string;
+  tactics: string[];
+  techniques: { id: string; name: string; how: string; tactics: string[]; seen_here: boolean; detectable: boolean }[];
+  software: Named[];
+  cases: Named[];
+  references: PublishedReport[];
+  notice: string;
+}
+
+export interface SoftwareDetail {
+  id: string;
+  name: string;
+  type: "malware" | "tool";
+  aliases: string[];
+  platforms: string[];
+  description: string;
+  url: string;
+  techniques: { id: string; name: string; tactics: string[]; seen_here: boolean }[];
+  groups: Named[];
+  references: PublishedReport[];
+  notice: string;
+}
+
+export interface LibraryPage {
+  about: AttackAbout;
+  total: number;
+  limit: number;
+  offset: number;
+  years: { year: number; reports: number }[];
+  items: (PublishedReport & { about: Named[] })[];
 }

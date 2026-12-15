@@ -168,3 +168,32 @@ BEGIN
         INSERT INTO schema_steps (name) VALUES ('event addresses');
     END IF;
 END $$;
+
+-- an investigation: who took the incident, when, the checklist they work through, and what they decided
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS assignee VARCHAR(100);
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS investigation_started TIMESTAMP;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS verdict VARCHAR(20);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'incidents_verdict_check') THEN
+        ALTER TABLE incidents ADD CONSTRAINT incidents_verdict_check
+            CHECK (verdict IN ('attack', 'false_alarm', 'expected'));
+    END IF;
+    -- the history of an incident also records checklist steps and verdicts
+    ALTER TABLE incident_notes DROP CONSTRAINT IF EXISTS incident_notes_kind_check;
+    ALTER TABLE incident_notes ADD CONSTRAINT incident_notes_kind_check
+        CHECK (kind IN ('note', 'status', 'step', 'verdict', 'assign'));
+END $$;
+
+CREATE TABLE IF NOT EXISTS investigation_steps (
+    id SERIAL PRIMARY KEY,
+    incident_id INT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    position INT NOT NULL,
+    title VARCHAR(300) NOT NULL,
+    why TEXT,
+    added_by VARCHAR(100),
+    done_by VARCHAR(100),
+    done_at TIMESTAMP,
+    UNIQUE (incident_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_username ON audit_logs (username) WHERE username IS NOT NULL;

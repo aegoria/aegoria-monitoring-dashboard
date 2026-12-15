@@ -63,3 +63,23 @@ export const fetchAddress = async (ip) => {
   ]);
   return { ...rows[0], account_names: accounts.rows, days: days.rows, incidents: incidents.rows, recent: recent.rows };
 };
+
+export const blocklist = async (failures) => {
+  const { rows } = await db.query(
+    `WITH tried AS (
+       SELECT source_ip AS ip, COUNT(*) FILTER (WHERE outcome = 'failure')::int AS failures,
+              COUNT(*) FILTER (WHERE outcome = 'success')::int AS successes
+       FROM audit_logs WHERE source_ip IS NOT NULL GROUP BY source_ip
+     ),
+     real AS (
+       SELECT DISTINCT jsonb_array_elements_text(payload -> 'source_ips') AS ip FROM incidents WHERE verdict = 'attack'
+     )
+     SELECT ip, 'part of an incident judged a real attack' AS reason, 0 AS rank FROM real
+     UNION ALL
+     SELECT ip, failures || ' failed logins, never got in', 1 FROM tried
+     WHERE failures >= $1 AND successes = 0 AND ip NOT IN (SELECT ip FROM real)
+     ORDER BY rank, ip`,
+    [failures]
+  );
+  return rows;
+};

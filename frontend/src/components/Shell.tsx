@@ -14,6 +14,8 @@ const NAV = [
   { to: "/alerts", label: "alerts", count: "open_alerts" },
   { to: "/attack", label: "techniques" },
   { to: "/cases", label: "cases" },
+  { to: "/groups", label: "groups" },
+  { to: "/library", label: "library" },
   { to: "/addresses", label: "addresses" },
   { to: "/logs", label: "logs" },
   { to: "/devices", label: "devices" },
