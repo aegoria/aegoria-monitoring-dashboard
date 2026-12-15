@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { connectLive, useLive } from "../lib/live";
 import { useQuery } from "../lib/useQuery";
 import type { Summary } from "../lib/types";
+import Boundary from "./Boundary";
 import Palette from "./Palette";
 
 const NAV = [
@@ -47,6 +48,7 @@ function useHealth() {
 
 export default function Shell() {
   const { user, signOut } = useAuth();
+  const location = useLocation();
   const health = useHealth();
   const summary = useQuery<Summary>("/dashboard/summary");
   const live = useLive();
@@ -69,6 +71,7 @@ export default function Shell() {
 
   return (
     <div className="shell">
+      <a href="#main" className="skip">skip to content</a>
       <aside className="rail">
         <div className="brand">
           <img src="/mark.png" alt="" />
@@ -118,8 +121,9 @@ export default function Shell() {
         </div>
       </aside>
 
-      <main className="main">
-        <Outlet />
+      <main className="main" id="main" tabIndex={-1}>
+        {/* keyed by the address, so moving to another page clears an error */}
+        <Boundary key={location.pathname}><Outlet /></Boundary>
       </main>
 
       {searching && <Palette pages={NAV} onClose={() => setSearching(false)} />}

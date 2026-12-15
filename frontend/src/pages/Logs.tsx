@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { DetailList, Empty, ErrorLine, Loading, PageHead, Pager, Severity } from "../components/ui";
-import { eventName, fmtDateTime } from "../lib/format";
+import { count, eventName, fmtDateTime } from "../lib/format";
 import type { Facets, LogEntry, Page } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
@@ -35,7 +35,7 @@ export default function Logs() {
     <div className="page">
       <PageHead
         title="logs"
-        meta={list.data ? `${list.data.total} events${filtered ? " matching" : ""} / newest first` : "loading"}
+        meta={list.data ? `${count(list.data.total, "event")}${filtered ? " matching" : ""} / newest first` : "loading"}
         actions={
           filtered && (
             <button className="btn" onClick={() => { setSearch(""); setParams({}, { replace: true }); }}>

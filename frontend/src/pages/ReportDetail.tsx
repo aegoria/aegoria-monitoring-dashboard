@@ -2,9 +2,10 @@ import { Link, useParams } from "react-router-dom";
 
 import { DistributionBars } from "../components/charts";
 import { ErrorLine, Loading, PageHead, Section, Severity, Status } from "../components/ui";
-import { downloadFile, eventName, fmtDateTime, fmtNumber, fmtScore, humanize } from "../lib/format";
+import { count, downloadFile, eventName, fmtDateTime, fmtNumber, fmtScore, humanize } from "../lib/format";
 import type { ReportDetail as Report } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 const TIMELINE_LIMIT = 300;
 
@@ -13,7 +14,7 @@ export default function ReportDetail() {
   const valid = /^\d+$/.test(id);
   const report = useQuery<Report>(valid ? `/reports/${id}` : null);
 
-  if (!valid) return <div className="page"><ErrorLine message="report id must be a number" /></div>;
+  if (!valid || report.missing) return <NotFound what="report" back={["/reports", "all reports"]} hint="report ids are numbers, like /reports/3." />;
 
   const r = report.data;
   const p = r?.payload ?? {};
@@ -150,7 +151,7 @@ export default function ReportDetail() {
           </div>
 
           <Section title="attack timeline" className="section"
-            aside={timeline.length > TIMELINE_LIMIT ? `first ${TIMELINE_LIMIT} of ${timeline.length}` : `${timeline.length} events`}>
+            aside={timeline.length > TIMELINE_LIMIT ? `first ${TIMELINE_LIMIT} of ${timeline.length}` : count(timeline.length, "event")}>
             <ol className="timeline">
               {timeline.slice(0, TIMELINE_LIMIT).map((ev, i) => (
                 <li key={`${ev.timestamp}-${i}`}>

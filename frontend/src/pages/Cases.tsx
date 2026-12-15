@@ -67,7 +67,7 @@ export default function Cases() {
               {rows.map((c) => (
                 <tr key={c.id} className="clickable tall" tabIndex={0} onClick={() => navigate(`/cases/${c.id}`)}
                   onKeyDown={(e) => e.key === "Enter" && navigate(`/cases/${c.id}`)}>
-                  <td>
+                  <td className="fill">
                     <Link to={`/cases/${c.id}`} onClick={(e) => e.stopPropagation()}>{c.name}</Link>
                     <div className="sub truncate">{c.description}</div>
                   </td>

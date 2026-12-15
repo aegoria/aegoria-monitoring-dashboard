@@ -41,6 +41,10 @@ export function Reasons({ reasons }: { reasons: Reason[] | undefined }) {
 }
 
 export function PageHead({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
+  // the browser tab says where you are, so several open tabs can be told apart
+  useEffect(() => {
+    document.title = title === "loading" ? "aegoria" : `${title} / aegoria`;
+  }, [title]);
   return (
     <header className="page-head">
       <div>

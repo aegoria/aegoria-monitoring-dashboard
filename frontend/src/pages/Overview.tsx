@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ActivityChart, RiskTrend, SeverityMeter } from "../components/charts";
 import { KillChain } from "../components/incident";
 import { Empty, ErrorLine, Loading, PageHead, Section, Severity, Status } from "../components/ui";
-import { fmtDateTime, fmtNumber, fmtRelative, fmtScore, humanize } from "../lib/format";
+import { count, fmtDateTime, fmtNumber, fmtRelative, fmtScore, humanize } from "../lib/format";
 import type { ActivityDay, IncidentPage, Summary } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
@@ -14,10 +14,13 @@ function RiskHero({ summary }: { summary: Summary }) {
     return (
       <div className="hero">
         <div className="label">latest pipeline report</div>
-        <Empty title="no pipeline report yet">
-          run the pipeline once and the risk readout appears here. from the ai-model folder:
+        <Empty title="nothing analyzed yet">
+          send some logs through and the risk score appears here. from the aegoria folder, the sample attack:
         </Empty>
-        <code className="block">python run_aegoria_demo.py --demo</code>
+        <code className="block">./aegoria demo</code>
+        <p className="muted" style={{ marginTop: 16 }}>
+          or a real server under attack: <span className="mono">./aegoria import secrepo</span>
+        </p>
       </div>
     );
   }
@@ -74,7 +77,7 @@ export default function Overview() {
     <div className="page">
       <PageHead
         title="overview"
-        meta={s ? `last event ${fmtDateTime(s.last_event_at)} utc` : "loading"}
+        meta={s ? (s.last_event_at ? `last event ${fmtDateTime(s.last_event_at)} utc` : "no events yet") : "loading"}
         actions={<button className="btn" onClick={reload}>refresh</button>}
       />
 
@@ -110,7 +113,7 @@ export default function Overview() {
                 <div className="stat">
                   <div className="label">devices</div>
                   <div className="value">{fmtNumber(s.devices)}</div>
-                  <div className="sub">in {fmtNumber(s.reports)} reports</div>
+                  <div className="sub">in {count(s.reports, "report")}</div>
                 </div>
               </div>
 

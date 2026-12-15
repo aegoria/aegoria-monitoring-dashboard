@@ -22,6 +22,7 @@ import Overview from "./pages/Overview";
 import ReportDetail from "./pages/ReportDetail";
 import Reports from "./pages/Reports";
 import System from "./pages/System";
+import NotFound from "./pages/NotFound";
 import Technique from "./pages/Technique";
 
 // nothing behind the shell renders until the server has confirmed the session
@@ -65,8 +66,8 @@ export default function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="reports/:id" element={<ReportDetail />} />
             <Route path="system" element={<System />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

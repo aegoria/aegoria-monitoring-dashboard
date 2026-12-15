@@ -8,6 +8,7 @@ import { ErrorLine, Loading, PageHead, Section, Segmented } from "../components/
 import { stage } from "../lib/format";
 import type { GroupDetail as Group } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
+import NotFound from "./NotFound";
 
 // one group: who they are, what they do step by step, their tools, and the reports about them
 export default function GroupDetail() {
@@ -22,7 +23,7 @@ export default function GroupDetail() {
     return g.techniques.filter((t) => show === "all" || t.seen_here)
       .sort((a, b) => first(a.tactics) - first(b.tactics) || a.id.localeCompare(b.id));
   }, [g, show]);
-  if (!valid) return <div className="page"><ErrorLine message="group ids look like G0016" /></div>;
+  if (!valid || query.missing) return <NotFound what="group" back={["/groups", "all groups"]} hint="group ids look like G0016." />;
   const seen = g?.techniques.filter((t) => t.seen_here).length ?? 0;
   return (
     <div className="page">

@@ -29,7 +29,7 @@ export default function Devices() {
       />
 
       <div className="toolbar">
-        <input className="input grow" placeholder="filter by id, hostname, os or ip" value={search}
+        <input className="input grow" placeholder="filter by id, hostname, os or address" value={search}
           onChange={(e) => setSearch(e.target.value)} aria-label="filter devices" />
       </div>
 
@@ -49,7 +49,7 @@ export default function Devices() {
                 <th>device</th>
                 <th>hostname</th>
                 <th>os</th>
-                <th>last ip</th>
+                <th>last address</th>
                 <th className="num">events</th>
                 <th className="num">high or critical</th>
                 <th className="num">incidents</th>
@@ -63,9 +63,9 @@ export default function Devices() {
                   onClick={() => navigate(`/logs?device=${encodeURIComponent(d.id)}`)}
                   onKeyDown={(e) => e.key === "Enter" && navigate(`/logs?device=${encodeURIComponent(d.id)}`)}>
                   <td className="mono" style={{ color: "var(--ink)" }}>{d.id}</td>
-                  <td>{d.hostname ?? "-"}</td>
+                  <td className="nowrap">{d.hostname ?? "-"}</td>
                   <td className="muted">{d.os_type.toLowerCase() === "unknown" ? <span className="faint">-</span> : d.os_type.toLowerCase()}</td>
-                  <td className="mono">{d.last_ip ?? "-"}</td>
+                  <td className="mono truncate" style={{ maxWidth: 220 }} title={d.last_ip ?? undefined}>{d.last_ip ?? "-"}</td>
                   <td className="mono num">{fmtNumber(d.event_count)}</td>
                   <td className="mono num">{fmtNumber(d.high_events)}</td>
                   <td className="mono num" onClick={(e) => e.stopPropagation()}>
