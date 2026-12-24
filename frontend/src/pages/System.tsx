@@ -104,9 +104,9 @@ export default function System() {
 
   const services = [
     { name: "aegoria-rust", up: s?.engine.up, version: s?.engine.version, ms: s?.engine.ms,
-      note: s?.engine.stream?.running ? "following the logs live" : "reads, parses and correlates system logs" },
-    { name: "ai-model", up: s?.ai.up, version: s?.ai.version, ms: s?.ai.ms, note: "judges how unusual each event is" },
-    { name: "postgres", up: s?.database.up, version: null, ms: null, note: "stores reports, incidents and events" }
+      note: s?.engine.stream?.running ? "following the logs live" : "reads, parses and correlates system logs", refused: s?.engine.refused },
+    { name: "ai-model", up: s?.ai.up, version: s?.ai.version, ms: s?.ai.ms, note: "judges how unusual each event is", refused: s?.ai.refused },
+    { name: "postgres", up: s?.database.up, version: null, ms: null, note: "stores reports, incidents and events", refused: null }
   ];
 
   return (
@@ -129,7 +129,7 @@ export default function System() {
                 </td>
                 <td className="mono">{v.version ?? "-"}</td>
                 <td className="mono num">{v.ms === null || v.ms === undefined ? "-" : `${v.ms} ms`}</td>
-                <td className="muted">{v.note}</td>
+                <td className="muted">{v.refused ? <span className="hot">does not let the dashboard in: {v.refused}</span> : v.note}</td>
               </tr>
             ))}
           </tbody>
@@ -138,7 +138,11 @@ export default function System() {
 
       <div className="grid section">
         <Section title="the model" className="span-7">
-          {!model && <p className="muted">{s ? "the ai service is not reachable, so its model cannot be checked." : "checking"}</p>}
+          {!model && (
+            <p className="muted">
+              {!s ? "checking" : `the ai service ${s.ai.refused ? "does not let the dashboard in" : "is not reachable"}, so its model cannot be checked.`}
+            </p>
+          )}
           {model && (
             <>
               <dl className="kv">

@@ -4,11 +4,16 @@ import db from "../db/db.js";
 const ask = async (url) => {
   const started = performance.now();
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    const response = await fetch(url, {
+      headers: config.serviceToken ? { Authorization: `Bearer ${config.serviceToken}` } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(2500)
+    });
     const body = await response.json();
-    return { up: response.ok, ms: Math.round(performance.now() - started), body };
+    const refused = [401, 403].includes(response.status) ? String(body.error ?? body.detail ?? "it gave no reason").slice(0, 300) : null;
+    return { up: response.ok, ms: Math.round(performance.now() - started), body, refused };
   } catch {
-    return { up: false, ms: null, body: null };
+    return { up: false, ms: null, body: null, refused: null };
   }
 };
 
@@ -24,7 +29,7 @@ export const fetchSystem = async () => {
   ]);
   return {
     database: { up: database },
-    engine: { up: engine.up, ms: engine.ms, version: engine.body?.version ?? null, stream: stream.up ? stream.body : null },
-    ai: { up: ai.up, ms: ai.ms, version: ai.body?.version ?? null, model: model.up ? model.body : null }
+    engine: { up: engine.up, ms: engine.ms, version: engine.body?.version ?? null, stream: stream.up ? stream.body : null, refused: stream.refused },
+    ai: { up: ai.up, ms: ai.ms, version: ai.body?.version ?? null, model: model.up ? model.body : null, refused: model.refused }
   };
 };

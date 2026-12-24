@@ -650,7 +650,10 @@ paths:
       tags: [system]
       summary: state of the database, the rust engine and the ai service
       responses:
-        "200": { description: always 200, a service that is down has up set to false }
+        "200":
+          description: >
+            always 200. a service that is down has up set to false. one that is up but does not accept our
+            AEGORIA_SERVICE_TOKEN says why in refused
 
   /live:
     get:

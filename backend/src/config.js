@@ -45,6 +45,8 @@ const config = {
     ttlSeconds: int(env.AUTH_TTL_HOURS, 8) * 3600
   },
   ingestToken: env.AEGORIA_INGEST_TOKEN || "",
+  // what the engine and the ai service ask for, when they were started with one
+  serviceToken: (env.AEGORIA_SERVICE_TOKEN || "").trim(),
   // only for signed ingest requests. a full report holds up to 20,000 events
   bodyLimit: env.BODY_LIMIT || "32mb",
   services: {

@@ -260,11 +260,13 @@ export interface SearchHit {
 
 export interface SystemState {
   database: { up: boolean };
-  engine: { up: boolean; ms: number | null; version: string | null; stream: { running: boolean } | null };
+  // refused: why a service that is up does not answer the dashboard
+  engine: { up: boolean; ms: number | null; version: string | null; stream: { running: boolean } | null; refused: string | null };
   ai: {
     up: boolean;
     ms: number | null;
     version: string | null;
+    refused: string | null;
     model: {
       ready: boolean;
       frozen: boolean;

@@ -208,6 +208,33 @@ test("the system page survives the other services being down", async () => {
   assert.deepEqual([body.database.up, body.engine.up, body.ai.up], [true, false, false]);
 });
 
+test("the other services get our token, and their refusal is passed on", async () => {
+  const seen = [];
+  const service = http.createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    const open = req.url === "/health" || req.headers.authorization === "Bearer right";
+    res.writeHead(open ? 200 : 401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(open ? { running: true, version: "9" } : { error: "send a token" }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => service.once("listening", done));
+  const before = { services: config.services, serviceToken: config.serviceToken };
+  const url = `http://127.0.0.1:${service.address().port}`;
+  try {
+    Object.assign(config, { services: { engine: url, ai: url }, serviceToken: "" });
+    const { engine } = (await call("/system")).body;
+    assert.deepEqual([engine.up, engine.stream, engine.refused], [true, null, "send a token"]);
+    assert.ok(seen.every((header) => header === undefined));
+
+    config.serviceToken = "right";
+    const { engine: known, ai } = (await call("/system")).body;
+    assert.deepEqual([known.stream.running, known.refused, ai.refused], [true, null, null]);
+  } finally {
+    Object.assign(config, before);
+    service.closeAllConnections();
+    service.close();
+  }
+});
+
 test("open consoles hear about new reports", async () => {
   const stop = new AbortController();
   const stream = await fetch(`${base}/live`, { headers: { Authorization: `Bearer ${token}` }, signal: stop.signal });
