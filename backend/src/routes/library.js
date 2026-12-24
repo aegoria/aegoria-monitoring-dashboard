@@ -1,6 +1,7 @@
 // the case library, att&ck techniques, attacker addresses and imports
 import express from "express";
 
+import { atLeast } from "../auth.js";
 import { badRequest, handle, notFound, parsePage, parseText } from "../lib/http.js";
 import { publish } from "../lib/live.js";
 import { blocklist, fetchAddress, fetchAddresses } from "../services/addressService.js";
@@ -129,6 +130,7 @@ router.get("/imports", handle(async (req, res) => res.json(await fetchImports())
 
 router.delete(
   "/imports/:source",
+  atLeast("admin"),
   handle(async (req, res) => {
     const result = await removeImport(source(req.params.source));
     if (result.reports === 0 && result.incidents === 0) throw notFound("import");

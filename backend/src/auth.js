@@ -2,7 +2,7 @@ import config from "./config.js";
 import { badRequest, handle, HttpError } from "./lib/http.js";
 import { hashPassword, verifyPassword } from "./lib/passwords.js";
 import { newToken, safeEqual } from "./lib/secrets.js";
-import { findAccount } from "./services/accountService.js";
+import { findAccount, ROLES } from "./services/accountService.js";
 import { createSession, findSession } from "./services/sessionService.js";
 
 export const publicUser = ({ id, username, name, role, from_environment }) => ({ id, username, name, role, from_environment });
@@ -59,6 +59,11 @@ export const requireAuth = handle(async (req, res, next) => {
   if (!req.user) throw new HttpError(401, "sign in required");
   next();
 });
+
+export const atLeast = (role) => (req, res, next) => {
+  const enough = ROLES.indexOf(req.user.role) >= ROLES.indexOf(role);
+  next(enough ? undefined : new HttpError(403, `this needs the role ${role}, yours is ${req.user.role}`));
+};
 
 // machine to machine: the pipeline orchestrator posts reports with a shared token
 export const requireIngestToken = (req, res, next) => {

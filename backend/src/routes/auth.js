@@ -2,12 +2,31 @@
 import express from "express";
 
 import { login, publicUser, requireAuth } from "../auth.js";
-import { handle, parseId } from "../lib/http.js";
+import { badRequest, handle, parseId } from "../lib/http.js";
+import { passwordProblem } from "../lib/passwords.js";
+import { changePassword, choosePassword, findLink } from "../services/accountService.js";
 import { endOwnSessions, fetchSessions, signOut } from "../services/sessionService.js";
 
 const router = express.Router();
 
+const checked = (password, username) => {
+  const problem = passwordProblem(password, username);
+  if (problem) throw badRequest(problem);
+  return password;
+};
+
 router.post("/login", handle(login));
+
+// the link an admin hands out. without a password it only says whose it is, so the page can greet them
+router.post(
+  "/link",
+  handle(async (req, res) => {
+    const { token, password } = req.body ?? {};
+    if (typeof token !== "string") throw badRequest("token is required");
+    const owner = await findLink(token);
+    res.json(password === undefined ? owner : await choosePassword(token, checked(password, owner.username)));
+  })
+);
 
 router.use(requireAuth);
 
@@ -18,6 +37,14 @@ router.post(
   handle(async (req, res) => {
     await signOut(req.user);
     res.json({ signed_out: true });
+  })
+);
+
+router.post(
+  "/password",
+  handle(async (req, res) => {
+    await changePassword(req.user, req.body?.current, checked(req.body?.password, req.user.username));
+    res.json({ changed: true });
   })
 );
 

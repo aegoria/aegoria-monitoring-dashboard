@@ -9,6 +9,7 @@ export class HttpError extends Error {
 
 export const badRequest = (message) => new HttpError(400, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
+export const conflict = (message) => new HttpError(409, message);
 
 // wraps async handlers so rejections reach the error middleware
 export const handle = (fn) => (req, res, next) => {

@@ -198,8 +198,8 @@ CREATE TABLE IF NOT EXISTS investigation_steps (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_logs_username ON audit_logs (username) WHERE username IS NOT NULL;
 
--- people who may sign in. the one named in the environment is created by the api and has its password from there.
--- (the older table users only belongs to the sample data)
+-- people who may sign in. the one named in the environment is created by the api and has its password from
+-- there, the others choose their own through a link. (the older table users only belongs to the sample data)
 CREATE TABLE IF NOT EXISTS accounts (
     id SERIAL PRIMARY KEY,
     username TEXT NOT NULL,
