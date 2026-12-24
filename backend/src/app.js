@@ -20,6 +20,9 @@ import { fetchSystem } from "./services/systemService.js";
 
 const app = express();
 app.disable("x-powered-by");
+// queries here are plain names and values. the default parser also builds nested objects out of them,
+// before anyone has signed in
+app.set("query parser", "simple");
 
 // this is a json api: no framing, no sniffing, no caching of security data
 app.use((req, res, next) => {

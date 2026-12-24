@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
 
 permissions:
   contents: read
@@ -47,6 +49,19 @@ jobs:
       - run: npm run lint
         working-directory: frontend
       - run: npm run build
+        working-directory: frontend
+  # packages with known problems. also asked every monday, because they are found in versions we already have
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit
+        working-directory: backend
+      # mostly tools that only ever see our own code, so small problems can wait for the next update
+      - run: npm audit --audit-level=high
         working-directory: frontend
   images:
     runs-on: ubuntu-latest
