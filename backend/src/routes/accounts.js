@@ -1,11 +1,12 @@
-// everybody's accounts. app.js lets only admins in here
+// everybody's accounts, and the record of who did what. app.js lets only admins in here
 import express from "express";
 
-import { badRequest, handle, parseId } from "../lib/http.js";
+import { badRequest, handle, parseChoice, parseId, parsePage, parseText } from "../lib/http.js";
 import { changeAccount, createAccount, endSessionsOf, fetchAccounts, newLink, ROLES } from "../services/accountService.js";
+import { AREAS, checkRecord, fetchRecord } from "../services/recordService.js";
 import { fetchSessions } from "../services/sessionService.js";
 
-const accounts = express.Router();
+export const accounts = express.Router();
 
 const parseUsername = (value) => {
   const username = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -32,7 +33,7 @@ accounts.post(
   "/",
   handle(async (req, res) => {
     const { username, name, role } = req.body ?? {};
-    const created = await createAccount({ username: parseUsername(username), name: parseName(name), role: parseRole(role) });
+    const created = await createAccount(req.user, { username: parseUsername(username), name: parseName(name), role: parseRole(role) });
     res.status(201).json(created);
   })
 );
@@ -54,13 +55,30 @@ accounts.patch(
 accounts.post("/:id/link", handle(async (req, res) => res.json(await newLink(req.user, parseId(req.params.id)))));
 
 accounts.get("/:id/sessions", handle(async (req, res) => res.json(await fetchSessions(parseId(req.params.id)))));
-accounts.delete("/:id/sessions", handle(async (req, res) => res.json({ ended: await endSessionsOf(parseId(req.params.id)) })));
+accounts.delete("/:id/sessions", handle(async (req, res) => res.json({ ended: await endSessionsOf(req.user, parseId(req.params.id)) })));
 accounts.delete(
   "/:id/sessions/:session",
   handle(async (req, res) => {
     const session = parseId(req.params.session, "session");
-    res.json({ ended: await endSessionsOf(parseId(req.params.id), session) });
+    res.json({ ended: await endSessionsOf(req.user, parseId(req.params.id), session) });
   })
 );
 
-export default accounts;
+export const record = express.Router();
+
+record.get(
+  "/",
+  handle(async (req, res) => {
+    const filters = { area: parseChoice(req.query.area, "area", AREAS), q: parseText(req.query.q, "q", 120) };
+    res.json(await fetchRecord(filters, parsePage(req.query)));
+  })
+);
+
+record.get(
+  "/check",
+  handle(async (req, res) => {
+    const noted = parseText(req.query.seal, "seal", 64)?.toLowerCase();
+    if (noted && !/^[0-9a-f]{64}$/.test(noted)) throw badRequest("a seal has 64 characters, 0 to 9 and a to f");
+    res.json(await checkRecord(noted));
+  })
+);

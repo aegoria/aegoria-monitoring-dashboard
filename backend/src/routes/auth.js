@@ -24,7 +24,7 @@ router.post(
     const { token, password } = req.body ?? {};
     if (typeof token !== "string") throw badRequest("token is required");
     const owner = await findLink(token);
-    res.json(password === undefined ? owner : await choosePassword(token, checked(password, owner.username)));
+    res.json(password === undefined ? owner : await choosePassword(token, checked(password, owner.username), req.ip));
   })
 );
 

@@ -132,7 +132,7 @@ router.delete(
   "/imports/:source",
   atLeast("admin"),
   handle(async (req, res) => {
-    const result = await removeImport(source(req.params.source));
+    const result = await removeImport(source(req.params.source), req.user);
     if (result.reports === 0 && result.incidents === 0) throw notFound("import");
     publish("report", { removed: result.source });
     res.json(result);

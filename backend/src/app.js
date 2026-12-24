@@ -7,7 +7,7 @@ import db from "./db/db.js";
 import { handle } from "./lib/http.js";
 import { streamUpdates } from "./lib/live.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
-import accountsRoutes from "./routes/accounts.js";
+import { accounts, record } from "./routes/accounts.js";
 import alertsRoutes from "./routes/alerts.js";
 import authRoutes from "./routes/auth.js";
 import dashboardRoutes from "./routes/dashboard.js";
@@ -64,7 +64,8 @@ app.use("/auth", authRoutes);
 app.use(requireAuth);
 app.use((req, res, next) => (["GET", "HEAD"].includes(req.method) ? next() : atLeast("analyst")(req, res, next)));
 
-app.use("/accounts", atLeast("admin"), accountsRoutes);
+app.use("/accounts", atLeast("admin"), accounts);
+app.use("/record", atLeast("admin"), record);
 app.use("/devices", devicesRoutes);
 app.use("/logs", logsRoutes);
 app.use("/alerts", alertsRoutes);

@@ -1,4 +1,5 @@
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { Where } from "../lib/http.js";
 
 // left join: pipeline alerts may not map to a single log line
@@ -62,10 +63,14 @@ export const fetchAlertById = async (id) => {
   return result.rows[0] ?? null;
 };
 
-export const changeAlertStatus = async (id, status) => {
-  const result = await db.query(
-    "UPDATE alerts SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING id",
-    [id, status]
-  );
-  return result.rowCount ? fetchAlertById(id) : null;
+export const changeAlertStatus = async (id, status, by) => {
+  const found = await db.transaction(async (client) => {
+    const { rows } = await client.query("SELECT status FROM alerts WHERE id = $1 FOR UPDATE", [id]);
+    if (!rows[0]) return false;
+    if (rows[0].status === status) return true;
+    await client.query("UPDATE alerts SET status = $2, updated_at = NOW() WHERE id = $1", [id, status]);
+    await record(client, by, "alerts", `set alert ${id} from ${rows[0].status} to ${status}`);
+    return true;
+  });
+  return found ? fetchAlertById(id) : null;
 };

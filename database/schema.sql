@@ -230,3 +230,46 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions (account_id);
+
+-- the record: who did what. entries are numbered without gaps, and each has a seal made from itself and the
+-- seal before it, so one that was changed or taken out later shows. the api can only add to it. whoever has the
+-- password of the database can still remove the triggers, but not make the old seals fit
+CREATE TABLE IF NOT EXISTS record_entries (
+    id BIGINT PRIMARY KEY,
+    at TIMESTAMP NOT NULL,
+    who TEXT,                               -- null when nobody was signed in
+    address VARCHAR(64),
+    area VARCHAR(20) NOT NULL,
+    what TEXT NOT NULL,
+    seal CHAR(64) NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION record_seal(before TEXT, id BIGINT, at TIMESTAMP, who TEXT, address TEXT, area TEXT, what TEXT)
+RETURNS TEXT LANGUAGE sql STABLE AS $$
+    SELECT encode(sha256(convert_to(jsonb_build_array(before, id, at, who, address, area, what)::text, 'UTF8')), 'hex')
+$$;
+
+CREATE OR REPLACE FUNCTION record_add() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    newest record_entries%ROWTYPE;
+BEGIN
+    PERFORM pg_advisory_xact_lock(7270015);     -- one at a time, or two would follow the same entry
+    SELECT * INTO newest FROM record_entries ORDER BY id DESC LIMIT 1;
+    NEW.id := COALESCE(newest.id, 0) + 1;
+    NEW.at := clock_timestamp() AT TIME ZONE 'UTC';
+    NEW.seal := record_seal(newest.seal, NEW.id, NEW.at, NEW.who, NEW.address, NEW.area, NEW.what);
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION record_is_final() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'entries of the record cannot be changed or removed';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS record_add ON record_entries;
+CREATE TRIGGER record_add BEFORE INSERT ON record_entries FOR EACH ROW EXECUTE FUNCTION record_add();
+DROP TRIGGER IF EXISTS record_is_final ON record_entries;
+CREATE TRIGGER record_is_final BEFORE UPDATE OR DELETE OR TRUNCATE ON record_entries
+    FOR EACH STATEMENT EXECUTE FUNCTION record_is_final();

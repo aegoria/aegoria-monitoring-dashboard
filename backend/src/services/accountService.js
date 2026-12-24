@@ -1,4 +1,5 @@
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/passwords.js";
 import { hashToken, newToken } from "../lib/secrets.js";
@@ -32,7 +33,10 @@ const publicAccount = async (client, id) =>
 const confirmOwner = async (user, password) => {
   if (typeof password !== "string" || !password) throw new HttpError(400, "your current password is required");
   const { rows } = await db.query("SELECT password FROM accounts WHERE id = $1", [user.id]);
-  if (!rows[0]?.password || !(await verifyPassword(password, rows[0].password))) throw new HttpError(403, "that is not your current password");
+  if (!rows[0]?.password || !(await verifyPassword(password, rows[0].password))) {
+    await record(db, user, "accounts", "gave a wrong password when asked for it again");
+    throw new HttpError(403, "that is not your current password");
+  }
 };
 
 export const changePassword = async (user, current, next) => {
@@ -44,6 +48,7 @@ export const changePassword = async (user, current, next) => {
   return db.transaction(async (client) => {
     await client.query("UPDATE accounts SET password = $2, link_hash = NULL, link_expires = NULL WHERE id = $1", [user.id, hash]);
     await endSessions(client, user.id, { except: user.session });
+    await record(client, user, "accounts", "changed their password");
   });
 };
 
@@ -66,7 +71,7 @@ export const findLink = async (token) => {
   return rows[0];
 };
 
-export const choosePassword = async (token, password) => {
+export const choosePassword = async (token, password, address) => {
   const hash = await hashPassword(password);
   return db.transaction(async (client) => {
     const { rows } = await client.query(
@@ -76,6 +81,7 @@ export const choosePassword = async (token, password) => {
     if (!rows[0]) throw deadLink();
     const [{ id, username }] = rows;
     await endSessions(client, id);
+    await record(client, { username, address }, "accounts", "chose a password with a link");
     return { username };
   });
 };
@@ -88,7 +94,7 @@ export const fetchAccounts = async () => {
   return rows;
 };
 
-export const createAccount = ({ username, name, role }) =>
+export const createAccount = (admin, { username, name, role }) =>
   db.transaction(async (client) => {
     const { rows } = await client.query(
       "INSERT INTO accounts (username, name, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id",
@@ -96,6 +102,7 @@ export const createAccount = ({ username, name, role }) =>
     );
     if (!rows[0]) throw conflict(`there is an account called ${username} already`);
     const link = await giveLink(client, rows[0].id);
+    await record(client, admin, "accounts", `created the account ${username} as ${role}`);
     return { account: await publicAccount(client, rows[0].id), link };
   });
 
@@ -110,12 +117,19 @@ const lockOther = async (client, admin, id) => {
 
 export const changeAccount = (admin, id, { name, role, disabled }) =>
   db.transaction(async (client) => {
-    await lockOther(client, admin, id);
-    await client.query(
-      "UPDATE accounts SET name = COALESCE($2, name), role = COALESCE($3, role), disabled = COALESCE($4, disabled) WHERE id = $1",
-      [id, name, role, disabled]
-    );
-    if (disabled) await endSessions(client, id);
+    const { username, ...before } = await lockOther(client, admin, id);
+    const done = [];
+    if (name !== undefined && name !== before.name) done.push(`renamed ${username} from ${before.name} to ${name}`);
+    if (role !== undefined && role !== before.role) done.push(`changed the role of ${username} from ${before.role} to ${role}`);
+    if (disabled !== undefined && disabled !== before.disabled) done.push(`${disabled ? "disabled" : "enabled"} the account ${username}`);
+    if (done.length > 0) {
+      await client.query(
+        "UPDATE accounts SET name = COALESCE($2, name), role = COALESCE($3, role), disabled = COALESCE($4, disabled) WHERE id = $1",
+        [id, name, role, disabled]
+      );
+      if (disabled) await endSessions(client, id);
+      await record(client, admin, "accounts", done.join(", "));
+    }
     return publicAccount(client, id);
   });
 
@@ -124,11 +138,14 @@ export const newLink = (admin, id) =>
     const account = await lockOther(client, admin, id);
     if (account.disabled) throw conflict("the account is disabled");
     const link = await giveLink(client, id);
+    await record(client, admin, "accounts", `made a link for ${account.username} to choose a new password`);
     return { account: await publicAccount(client, id), link };
   });
 
-export const endSessionsOf = (id, only) =>
+export const endSessionsOf = (admin, id, only) =>
   db.transaction(async (client) => {
-    await lockAccount(client, id);
-    return endSessions(client, id, { only });
+    const { username } = await lockAccount(client, id);
+    const ended = await endSessions(client, id, { only });
+    if (ended > 0) await record(client, admin, "accounts", `ended ${ended === 1 ? "a session" : `${ended} sessions`} of ${username}`);
+    return ended;
   });

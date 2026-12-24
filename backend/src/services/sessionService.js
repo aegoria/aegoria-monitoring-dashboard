@@ -1,5 +1,6 @@
 import config from "../config.js";
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { notFound } from "../lib/http.js";
 import { endStreams } from "../lib/live.js";
 import { hashToken, newToken } from "../lib/secrets.js";
@@ -14,6 +15,7 @@ export const createSession = async (account, { address, agent }) => {
       [account.id, hashToken(token), address, agent, config.auth.ttlSeconds]
     );
     await client.query("UPDATE accounts SET last_login = NOW() WHERE id = $1", [account.id]);
+    await record(client, { username: account.username, address }, "sign in", "signed in");
     return { token, expires_at: rows[0].expires_at };
   });
 };
@@ -54,6 +56,15 @@ export const endSessions = async (client, accountId, { only = null, except = nul
   return rows.length;
 };
 
-export const signOut = (user) => endSessions(db, user.id, { only: user.session });
+export const signOut = (user) =>
+  db.transaction(async (client) => {
+    await endSessions(client, user.id, { only: user.session });
+    await record(client, user, "sign in", "signed out");
+  });
 
-export const endOwnSessions = (user, only) => endSessions(db, user.id, only ? { only } : { except: user.session });
+export const endOwnSessions = (user, only) =>
+  db.transaction(async (client) => {
+    const ended = await endSessions(client, user.id, only ? { only } : { except: user.session });
+    if (ended > 0) await record(client, user, "sign in", ended === 1 ? "ended a session of their own" : `ended ${ended} sessions of their own`);
+    return ended;
+  });

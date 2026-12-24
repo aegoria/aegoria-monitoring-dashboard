@@ -63,7 +63,7 @@ router.patch(
     const id = parseId(req.params.id);
     const status = parseChoice(req.body?.status, "status", INCIDENT_STATUSES);
     if (!status) throw badRequest("status is required");
-    const incident = await changeIncidentStatus(id, status, req.user.username);
+    const incident = await changeIncidentStatus(id, status, req.user);
     if (!incident) throw notFound("incident");
     publish("incident", { incident_id: id });
     res.json(incident);
@@ -77,7 +77,7 @@ router.post(
     if (typeof req.body?.body !== "string") throw badRequest("body is required");
     const body = parseText(req.body.body.replaceAll("\0", ""), "body", 4000);
     if (!body) throw badRequest("body is required");
-    const incident = await addNote(id, body, req.user.username);
+    const incident = await addNote(id, body, req.user);
     if (!incident) throw notFound("incident");
     publish("incident", { incident_id: id });
     res.status(201).json(incident);
@@ -98,7 +98,7 @@ router.post(
   "/:id/investigation",
   handle(async (req, res) => {
     const id = parseId(req.params.id);
-    const found = await startInvestigation(id, req.user.username);
+    const found = await startInvestigation(id, req.user);
     if (!found) throw notFound("incident");
     publish("incident", { incident_id: id });
     res.json(found);
@@ -111,7 +111,7 @@ router.post(
     const id = parseId(req.params.id);
     const title = parseText(typeof req.body?.title === "string" ? req.body.title.replaceAll("\0", "") : undefined, "title", 300);
     if (!title) throw badRequest("title is required");
-    const found = await addStep(id, title, req.user.username);
+    const found = await addStep(id, title, req.user);
     if (!found) throw notFound("incident");
     publish("incident", { incident_id: id });
     res.status(201).json(found);
@@ -123,7 +123,7 @@ router.patch(
   handle(async (req, res) => {
     const id = parseId(req.params.id);
     if (typeof req.body?.done !== "boolean") throw badRequest("done must be true or false");
-    const found = await markStep(id, parseId(req.params.step, "step"), req.body.done, req.user.username);
+    const found = await markStep(id, parseId(req.params.step, "step"), req.body.done, req.user);
     if (!found) throw notFound("step");
     publish("incident", { incident_id: id });
     res.json(found);
@@ -137,7 +137,7 @@ router.post(
     const verdict = parseChoice(req.body?.verdict, "verdict", VERDICTS);
     if (!verdict) throw badRequest("verdict is required");
     const summary = parseText(typeof req.body?.summary === "string" ? req.body.summary.replaceAll("\0", "") : undefined, "summary", 2000);
-    const found = await decide(id, verdict, summary, req.user.username);
+    const found = await decide(id, verdict, summary, req.user);
     if (!found) throw notFound("incident");
     publish("incident", { incident_id: id });
     res.json(found);

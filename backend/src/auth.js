@@ -3,6 +3,7 @@ import { badRequest, handle, HttpError } from "./lib/http.js";
 import { hashPassword, verifyPassword } from "./lib/passwords.js";
 import { newToken, safeEqual } from "./lib/secrets.js";
 import { findAccount, ROLES } from "./services/accountService.js";
+import { recordFailure } from "./services/recordService.js";
 import { createSession, findSession } from "./services/sessionService.js";
 
 export const publicUser = ({ id, username, name, role, from_environment }) => ({ id, username, name, role, from_environment });
@@ -43,7 +44,11 @@ export const login = async (req, res) => {
   }
 
   const right = await verifyPassword(password, account?.password ?? NOBODY);
-  if (!right || !account?.password) throw new HttpError(401, "wrong username or password");
+  if (!right || !account?.password) {
+    // people type their password into the wrong field, so a name that does not exist is not written down
+    await recordFailure({ address: req.ip }, account ? `failed to sign in as ${account.username}` : "failed to sign in with a name that does not exist");
+    throw new HttpError(401, "wrong username or password");
+  }
   if (account.disabled) throw new HttpError(403, "this account is disabled, ask an admin");
 
   attempts.delete(req.ip);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, beforeEach, test } from "node:test";
+import { after, before, beforeEach, mock, test } from "node:test";
 
 import { PASSWORD, sample, start } from "./server.js";
 
@@ -37,6 +37,26 @@ const join = async (username, role, password = GOOD) => {
   assert.equal(session.status, 200, JSON.stringify(session.body));
   return { id: body.account.id, token: session.body.token };
 };
+
+const recorded = async (area) =>
+  (await db.query("SELECT who, address, what FROM record_entries WHERE area = $1 ORDER BY id DESC LIMIT 5", [area])).rows;
+
+// has to be the first one: it needs an hour without failures before it
+test("a flood of failures is counted, not listed", async () => {
+  const { recordFailure } = await import("../src/services/recordService.js");
+  const entries = async () => (await db.query("SELECT COUNT(*)::int AS n FROM record_entries")).rows[0].n;
+  const before = await entries();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (let i = 0; i < 230; i += 1) await recordFailure({ address: "203.0.113.66" }, "failed to sign in as admin");
+    assert.equal(await entries(), before + 200);
+    mock.timers.tick(60 * 60 * 1000);
+    while ((await entries()) === before + 200);
+    assert.equal((await recorded("sign in"))[0].what, "30 more failed attempts within an hour, too many to list one by one");
+  } finally {
+    mock.timers.reset();
+  }
+});
 
 test("the account from the server's settings is an admin, and its password is nowhere to be read", async () => {
   const { status, body } = await signIn(" Admin ", PASSWORD);
@@ -161,12 +181,12 @@ test("a reader changes nothing, and an analyst no accounts", async () => {
       assert.deepEqual([forReader, forAnalyst], [401, 401]); // reports come from the pipeline, not from people
       continue;
     }
-    const adminOnly = /^\/accounts/.test(pattern) || name === "DELETE /imports/:source";
+    const adminOnly = /^\/(accounts|record)/.test(pattern) || name === "DELETE /imports/:source";
     assert.equal(forReader === 403, method !== "GET" || adminOnly, `${name} answers a reader with ${forReader}`);
     assert.equal(forAnalyst === 403, adminOnly, `${name} answers an analyst with ${forAnalyst}`);
     if (forReader === 403) refused += 1;
   }
-  assert.ok(refused >= 14, `${refused} refused`);
+  assert.ok(refused >= 15, `${refused} refused`);
 });
 
 test("reading changes nothing, and shows nobody's secrets", async () => {
@@ -196,7 +216,7 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
   const before = await contents();
   let opened = 0;
   for (const [method, pattern] of routes()) {
-    if (method !== "GET" || pattern === "/live" || /^\/accounts/.test(pattern)) continue;
+    if (method !== "GET" || pattern === "/live" || /^\/(accounts|record)/.test(pattern)) continue;
     const { status, body } = await call(filled(pattern), { as: reader.token });
     assert.equal(status, 200, `${pattern} answers with ${status}`);
     const text = typeof body === "string" ? body : JSON.stringify(body);
@@ -281,6 +301,88 @@ test("sessions end by themselves", async () => {
   assert.equal((await call("/auth/me", { as: token })).status, 401);
   await signIn("sara", GOOD);
   assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM sessions")).rows[0].n, 1);
+});
+
+test("whatever changes something is in the record, with who did it", async () => {
+  const boss = await admin();
+  const before = (await call("/record?limit=1", { as: boss })).body.items[0].id;
+  await server.ingest(sample());
+  await server.ingest({ ...sample(), report_id: "imported", source: "old-laptop" });
+  const sara = await join("sara", "analyst");
+  const as = sara.token;
+  const active = (await call("/incidents?status=active", { as })).body.items[0].id;
+  const alert = (await call("/alerts?status=open", { as })).body.items[0].id;
+  await call(`/alerts/${alert}/status`, { method: "PATCH", as, body: { status: "acknowledged" } });
+  await call(`/incidents/${active}/investigation`, { method: "POST", as });
+  await call(`/incidents/${active}/notes`, { method: "POST", as, body: { body: "asked the owner" } });
+  const steps = (await call(`/incidents/${active}/steps`, { method: "POST", as, body: { title: "call the bank" } })).body.steps;
+  await call(`/incidents/${active}/steps/${steps[0].id}`, { method: "PATCH", as, body: { done: true } });
+  await call(`/incidents/${active}/verdict`, { method: "POST", as, body: { verdict: "false_alarm", summary: "a typo" } });
+  await call(`/incidents/${active}/status`, { method: "PATCH", as, body: { status: "open" } });
+  await call("/imports/old-laptop", { method: "DELETE", as: boss });
+
+  const { body } = await call("/record?limit=50", { as: boss });
+  const told = body.items
+    .filter((e) => e.id > before && ["incidents", "alerts", "imports"].includes(e.area))
+    .reverse()
+    .map((e) => [e.who, e.address, e.what]);
+  assert.deepEqual(told, [
+    [`set alert ${alert} from open to acknowledged`],
+    [`took incident ${active} to investigate it`],
+    [`noted on incident ${active}: asked the owner`],
+    [`added a step to incident ${active}: call the bank`],
+    [`ticked a step of incident ${active}: ${steps[0].title}`],
+    [`closed incident ${active} as false alarm: a typo`],
+    [`set incident ${active} from dismissed to open`]
+  ].map(([what]) => ["sara", "127.0.0.1", what]).concat([["admin", "127.0.0.1", told.at(-1)[2]]]));
+  assert.match(told.at(-1)[2], /^removed the import old-laptop: \d+ incidents, 1 reports$/);
+
+  // what did not happen is not in there
+  const { total } = body;
+  assert.equal((await call("/incidents/9999/notes", { method: "POST", as, body: { body: "hello" } })).status, 404);
+  await call(`/alerts/${alert}/status`, { method: "PATCH", as, body: { status: "acknowledged" } });
+  assert.equal((await call("/record", { as: boss })).body.total, total + (await db.query("SELECT 1 FROM alerts WHERE id = $1 AND status <> 'resolved'", [alert])).rowCount);
+  assert.equal((await call("/record?area=imports&q=OLD-lap", { as: boss })).body.total, 1);
+});
+
+test("the record cannot be changed, and it shows when somebody does it anyway", async () => {
+  const sara = await join("sara", "analyst");
+  await server.ingest(sample());
+  // written at the same time, still one after the other
+  await Promise.all(Array.from({ length: 20 }, (_, i) => call("/incidents/1/notes", { method: "POST", as: sara.token, body: { body: `note ${i}` } })));
+  const as = await admin();
+  const good = (await call("/record/check", { as })).body;
+  assert.equal(good.broken_at, null);
+  assert.equal(good.entries, (await db.query("SELECT MAX(id)::int AS n FROM record_entries")).rows[0].n);
+
+  for (const method of ["POST", "PATCH", "DELETE"]) {
+    for (const path of ["/record", `/record/${good.entries}`]) assert.equal((await call(path, { method, as, body: {} })).status, 404);
+  }
+  for (const sql of ["UPDATE record_entries SET who = 'lee'", "DELETE FROM record_entries", "TRUNCATE record_entries"]) {
+    await assert.rejects(db.query(sql), /cannot be changed or removed/);
+  }
+
+  // with the database password the triggers can be switched off. the seals do not fit any more then
+  const client = await db.transaction(async (c) => {
+    const behindItsBack = async (sql) => {
+      await c.query("SAVEPOINT s");
+      await c.query("ALTER TABLE record_entries DISABLE TRIGGER USER");
+      await c.query(sql);
+      const { rows } = await c.query(`
+        SELECT MIN(id) FILTER (WHERE NOT fits)::int AS broken_at FROM (
+          SELECT id, id = COALESCE(LAG(id) OVER w, 0) + 1 AND seal = record_seal(LAG(seal) OVER w, id, at, who, address, area, what) AS fits
+          FROM record_entries WINDOW w AS (ORDER BY id)) e`);
+      await c.query("ROLLBACK TO SAVEPOINT s");
+      return rows[0].broken_at;
+    };
+    return [await behindItsBack("UPDATE record_entries SET who = 'lee' WHERE id = 5"), await behindItsBack("DELETE FROM record_entries WHERE id = 7")];
+  });
+  assert.deepEqual(client, [5, 8]);
+
+  // a seal that was noted elsewhere is found again, one of an entry that is gone is not
+  assert.equal((await call(`/record/check?seal=${good.seal}`, { as })).body.noted_at, good.entries);
+  assert.equal((await call(`/record/check?seal=${"0".repeat(64)}`, { as })).body.noted_at, null);
+  assert.equal((await call("/record/check?seal=nonsense", { as })).status, 400);
 });
 
 test("the server's settings stay in charge of their account", async () => {

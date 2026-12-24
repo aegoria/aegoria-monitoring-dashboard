@@ -2,6 +2,7 @@
 // investigation asks are answered from the stored logs, the advice becomes a checklist, and at the end a
 // verdict is recorded. everything done is kept in the incident's history
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { leads, similarCases, similarGroups } from "./caseService.js";
 import { fetchIncidentById } from "./incidentService.js";
 
@@ -201,7 +202,8 @@ const firstSteps = (incident) => [
   { title: "write down what happened and why you decided so", why: "the next person to see these addresses will want to know" }
 ];
 
-export const startInvestigation = async (id, user) => {
+export const startInvestigation = async (id, by) => {
+  const user = by.username;
   const started = await db.transaction(async (client) => {
     const { rows } = await client.query("SELECT status, assignee, payload FROM incidents WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) return false;
@@ -231,22 +233,30 @@ export const startInvestigation = async (id, user) => {
         [id, steps.map((s) => s.title), steps.map((s) => s.why)]
       );
     }
+    if (rows[0].status !== "investigating" || rows[0].assignee !== user) await record(client, by, "incidents", `took incident ${id} to investigate it`);
     return true;
   });
   return started ? fetchInvestigation(id) : null;
 };
 
-export const addStep = async (id, title, user) => {
-  const { rowCount } = await db.query(
-    `INSERT INTO investigation_steps (incident_id, position, title, added_by)
-     SELECT i.id, COALESCE((SELECT MAX(position) FROM investigation_steps WHERE incident_id = i.id), 0) + 1, $2, $3
-     FROM incidents i WHERE i.id = $1`,
-    [id, title, user]
-  );
-  return rowCount ? fetchInvestigation(id) : null;
+export const addStep = async (id, title, by) => {
+  const found = await db.transaction(async (client) => {
+    // the lock keeps two people from taking the same position
+    const { rowCount } = await client.query("SELECT 1 FROM incidents WHERE id = $1 FOR UPDATE", [id]);
+    if (!rowCount) return false;
+    await client.query(
+      `INSERT INTO investigation_steps (incident_id, position, title, added_by)
+       SELECT $1, COALESCE(MAX(position), 0) + 1, $2, $3 FROM investigation_steps WHERE incident_id = $1`,
+      [id, title, by.username]
+    );
+    await record(client, by, "incidents", `added a step to incident ${id}: ${title}`);
+    return true;
+  });
+  return found ? fetchInvestigation(id) : null;
 };
 
-export const markStep = async (id, stepId, done, user) => {
+export const markStep = async (id, stepId, done, by) => {
+  const user = by.username;
   const found = await db.transaction(async (client) => {
     const { rows } = await client.query(
       `UPDATE investigation_steps SET done_by = CASE WHEN $3 THEN $4 END, done_at = CASE WHEN $3 THEN NOW() END
@@ -257,6 +267,7 @@ export const markStep = async (id, stepId, done, user) => {
       await client.query("INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'step', $2, $3)", [
         id, user, `${done ? "done" : "undone"}: ${rows[0].title}`
       ]);
+      await record(client, by, "incidents", `${done ? "ticked" : "unticked"} a step of incident ${id}: ${rows[0].title}`);
       return true;
     }
     const { rowCount } = await client.query("SELECT 1 FROM investigation_steps WHERE incident_id = $1 AND id = $2", [id, stepId]);
@@ -266,7 +277,8 @@ export const markStep = async (id, stepId, done, user) => {
 };
 
 // closing with a verdict: a real attack or expected activity is resolved, a false alarm dismissed
-export const decide = async (id, verdict, summary, user) => {
+export const decide = async (id, verdict, summary, by) => {
+  const user = by.username;
   if (!VERDICTS.includes(verdict)) throw new Error("unknown verdict");
   const status = verdict === "false_alarm" ? "dismissed" : "resolved";
   const found = await db.transaction(async (client) => {
@@ -288,6 +300,7 @@ export const decide = async (id, verdict, summary, user) => {
       "UPDATE alerts SET status = 'resolved', updated_at = NOW() WHERE incident_id = $1 AND status <> 'resolved'",
       [id]
     );
+    await record(client, by, "incidents", `closed incident ${id} as ${VERDICT_NAMES[verdict]}${summary ? `: ${summary}` : ""}`);
     return true;
   });
   return found ? fetchIncidentById(id) : null;
