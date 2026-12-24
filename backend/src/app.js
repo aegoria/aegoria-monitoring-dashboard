@@ -1,13 +1,14 @@
 import cors from "cors";
 import express from "express";
 
-import { login, publicUser, requireAuth } from "./auth.js";
+import { requireAuth } from "./auth.js";
 import config from "./config.js";
 import db from "./db/db.js";
 import { handle } from "./lib/http.js";
 import { streamUpdates } from "./lib/live.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import alertsRoutes from "./routes/alerts.js";
+import authRoutes from "./routes/auth.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import devicesRoutes from "./routes/devices.js";
 import incidentsRoutes from "./routes/incidents.js";
@@ -56,20 +57,22 @@ app.get(
   })
 );
 
-app.post("/auth/login", handle(login));
-app.get("/auth/me", requireAuth, (req, res) => res.json({ user: publicUser(), expires_at: new Date(req.user.exp * 1000) }));
+app.use("/auth", authRoutes);
 
-app.use("/devices", requireAuth, devicesRoutes);
-app.use("/logs", requireAuth, logsRoutes);
-app.use("/alerts", requireAuth, alertsRoutes);
-app.use("/incidents", requireAuth, incidentsRoutes);
-app.use("/dashboard", requireAuth, dashboardRoutes);
+// from here on everybody is signed in
+app.use(requireAuth);
 
-app.get("/attack", requireAuth, handle(async (req, res) => res.json(await fetchCoverage())));
-app.get("/search", requireAuth, handle(searchRoute));
-app.get("/system", requireAuth, handle(async (req, res) => res.json(await fetchSystem())));
-app.get("/live", requireAuth, streamUpdates);
-app.use(requireAuth, libraryRoutes);
+app.use("/devices", devicesRoutes);
+app.use("/logs", logsRoutes);
+app.use("/alerts", alertsRoutes);
+app.use("/incidents", incidentsRoutes);
+app.use("/dashboard", dashboardRoutes);
+
+app.get("/attack", handle(async (req, res) => res.json(await fetchCoverage())));
+app.get("/search", handle(searchRoute));
+app.get("/system", handle(async (req, res) => res.json(await fetchSystem())));
+app.get("/live", streamUpdates);
+app.use(libraryRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

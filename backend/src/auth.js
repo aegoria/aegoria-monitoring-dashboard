@@ -1,52 +1,14 @@
-import crypto from "node:crypto";
-
 import config from "./config.js";
-import { HttpError } from "./lib/http.js";
+import { badRequest, handle, HttpError } from "./lib/http.js";
+import { hashPassword, verifyPassword } from "./lib/passwords.js";
+import { newToken, safeEqual } from "./lib/secrets.js";
+import { findAccount } from "./services/accountService.js";
+import { createSession, findSession } from "./services/sessionService.js";
 
-// minimal hs256 jwt, enough for a single operator account without another dependency
-
-const b64url = (input) => Buffer.from(input).toString("base64url");
-const HEADER = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-
-const sign = (data) => crypto.createHmac("sha256", config.auth.secret).update(data).digest("base64url");
-
-// compares fixed length digests so neither content nor length leaks through timing
-const safeEqual = (a, b) => {
-  const left = crypto.createHash("sha256").update(String(a)).digest();
-  const right = crypto.createHash("sha256").update(String(b)).digest();
-  return crypto.timingSafeEqual(left, right);
-};
-
-export const issueToken = (username) => {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = b64url(JSON.stringify({ sub: username, iat: now, exp: now + config.auth.ttlSeconds }));
-  const body = `${HEADER}.${payload}`;
-  return { token: `${body}.${sign(body)}`, expiresAt: new Date((now + config.auth.ttlSeconds) * 1000) };
-};
-
-export const verifyToken = (token) => {
-  const parts = String(token).split(".");
-  if (parts.length !== 3 || parts[0] !== HEADER) return null;
-  const [header, payload, signature] = parts;
-  if (!safeEqual(signature, sign(`${header}.${payload}`))) return null;
-  try {
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (typeof claims.exp !== "number" || claims.exp * 1000 <= Date.now()) return null;
-    if (claims.sub !== config.auth.username) return null;
-    return claims;
-  } catch {
-    return null;
-  }
-};
-
-export const publicUser = () => ({
-  username: config.auth.username,
-  name: config.auth.displayName,
-  role: "administrator"
-});
+export const publicUser = ({ id, username, name, role, from_environment }) => ({ id, username, name, role, from_environment });
 
 // fixed window limiter keyed by client address
-const attempts = new Map();
+export const attempts = new Map();
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 10;
 
@@ -66,37 +28,37 @@ setInterval(() => {
   for (const [key, entry] of attempts) if (now - entry.start > WINDOW_MS) attempts.delete(key);
 }, WINDOW_MS).unref();
 
-export const login = (req, res) => {
-  if (config.auth.password.length < 8) {
-    throw new HttpError(503, "sign in is not configured, set ADMIN_PASSWORD on the server");
-  }
-  if (tooManyAttempts(req.ip)) {
-    throw new HttpError(429, "too many attempts, wait a few minutes");
-  }
+// names that do not exist take as long to refuse as wrong passwords
+const NOBODY = await hashPassword(newToken());
 
+export const login = async (req, res) => {
   const { username, password } = req.body ?? {};
-  if (typeof username !== "string" || typeof password !== "string") {
-    throw new HttpError(400, "username and password are required");
+  if (typeof username !== "string" || typeof password !== "string" || !username.trim() || username.length > 200) {
+    throw badRequest("username and password are required");
+  }
+  if (tooManyAttempts(req.ip)) throw new HttpError(429, "too many attempts, wait a few minutes");
+  const account = await findAccount(username.trim());
+  if (account?.from_environment && !account.password) {
+    throw new HttpError(503, "sign in is not set up, set ADMIN_PASSWORD on the server to at least 8 characters");
   }
 
-  // evaluate both so a wrong username costs the same as a wrong password
-  const userOk = safeEqual(username, config.auth.username);
-  const passOk = safeEqual(password, config.auth.password);
-  if (!(userOk && passOk)) throw new HttpError(401, "invalid username or password");
+  const right = await verifyPassword(password, account?.password ?? NOBODY);
+  if (!right || !account?.password) throw new HttpError(401, "wrong username or password");
+  if (account.disabled) throw new HttpError(403, "this account is disabled, ask an admin");
 
   attempts.delete(req.ip);
-  const { token, expiresAt } = issueToken(config.auth.username);
-  res.json({ token, expires_at: expiresAt.toISOString(), user: publicUser() });
+
+  const agent = req.get("user-agent")?.slice(0, 300) ?? null;
+  const session = await createSession(account, { address: req.ip, agent });
+  res.json({ ...session, user: publicUser(account) });
 };
 
-export const requireAuth = (req, res, next) => {
+export const requireAuth = handle(async (req, res, next) => {
   const header = req.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const claims = token ? verifyToken(token) : null;
-  if (!claims) return next(new HttpError(401, "sign in required"));
-  req.user = claims;
-  return next();
-};
+  req.user = header.startsWith("Bearer ") ? await findSession(header.slice(7), req.ip) : null;
+  if (!req.user) throw new HttpError(401, "sign in required");
+  next();
+});
 
 // machine to machine: the pipeline orchestrator posts reports with a shared token
 export const requireIngestToken = (req, res, next) => {

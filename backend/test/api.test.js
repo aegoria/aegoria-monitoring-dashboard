@@ -1,58 +1,23 @@
-// runs against a real postgres, in a database of its own that is dropped and created again here.
-// DB_HOST, DB_PORT, DB_USER and DB_PASSWORD say where, DB_NAME is ignored
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { after, before, beforeEach, test } from "node:test";
-import pg from "pg";
 
-const DATABASE = "aegoria_test";
-Object.assign(process.env, {
-  DB_NAME: DATABASE,
-  ADMIN_PASSWORD: "correct horse",
-  AUTH_SECRET: "s".repeat(40),
-  AEGORIA_INGEST_TOKEN: "t".repeat(20),
-  AEGORIA_RUST_URL: "http://127.0.0.1:9",
-  AEGORIA_AI_URL: "http://127.0.0.1:9"
-});
+import { PASSWORD, sample, start } from "./server.js";
 
-const { default: config } = await import("../src/config.js");
-const fixture = JSON.parse(await readFile(new URL("fixtures/report.json", import.meta.url), "utf8"));
-const sample = () => structuredClone(fixture);
+const fixture = sample();
+let server, config, db, base, ingest, token;
 
-let api, db, base, token;
-
-const call = async (path, { method = "GET", body, headers = {}, as = token } = {}) => {
-  const response = await fetch(base + path, {
-    method,
-    headers: { ...(as && { Authorization: `Bearer ${as}` }), ...(body !== undefined && { "Content-Type": "application/json" }), ...headers },
-    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body)
-  });
-  return { status: response.status, body: await response.json() };
-};
-const ingest = (report, key = "t".repeat(20)) =>
-  call("/reports", { method: "POST", body: report, headers: { "X-Aegoria-Token": key }, as: null });
+const call = (path, options = {}) => server.call(path, { as: token, ...options });
 
 before(async () => {
-  const admin = new pg.Client({ ...config.db, database: "postgres" });
-  await admin.connect();
-  await admin.query(`DROP DATABASE IF EXISTS ${DATABASE}`);
-  await admin.end();
-  const { default: app } = await import("../src/app.js");
-  ({ default: db } = await import("../src/db/db.js"));
-  api = http.createServer(app).listen(0, "127.0.0.1");
-  await new Promise((done) => api.once("listening", done));
-  base = `http://127.0.0.1:${api.address().port}`;
-  token = (await call("/auth/login", { method: "POST", body: { username: "admin", password: "correct horse" } })).body.token;
+  server = await start("aegoria_test");
+  ({ config, db, base, ingest } = server);
+  token = (await server.signIn("admin", PASSWORD)).body.token;
 });
 
 beforeEach(() => db.query("TRUNCATE incident_notes, incidents, alerts, audit_logs, reports RESTART IDENTITY CASCADE"));
 
-after(async () => {
-  api?.closeAllConnections();
-  api?.close();
-  await db?.end();
-});
+after(() => server?.stop());
 
 test("everything but health and sign in needs a session", async () => {
   for (const path of ["/incidents", "/alerts", "/logs", "/devices", "/reports", "/reports/1", "/dashboard/summary", "/attack",
@@ -451,6 +416,7 @@ test("the sample data loads over what is there", async () => {
   await runSqlFile("schema.sql");
   assert.equal((await call("/incidents")).body.total, 0);
   assert.ok((await call("/logs")).body.total > 50);
+  assert.equal((await call("/auth/me")).status, 200); // accounts are left alone
 });
 
 test("threat groups, their software and the published reports", async () => {

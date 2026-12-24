@@ -197,3 +197,36 @@ CREATE TABLE IF NOT EXISTS investigation_steps (
     UNIQUE (incident_id, position)
 );
 CREATE INDEX IF NOT EXISTS idx_audit_logs_username ON audit_logs (username) WHERE username IS NOT NULL;
+
+-- people who may sign in. the one named in the environment is created by the api and has its password from there.
+-- (the older table users only belongs to the sample data)
+CREATE TABLE IF NOT EXISTS accounts (
+    id SERIAL PRIMARY KEY,
+    username TEXT NOT NULL,
+    name TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL CHECK (role IN ('reader', 'analyst', 'admin')),
+    from_environment BOOLEAN NOT NULL DEFAULT FALSE,
+    disabled BOOLEAN NOT NULL DEFAULT FALSE,
+    password TEXT,                          -- scrypt, with its salt and cost
+    link_hash CHAR(64) UNIQUE,              -- of the link that lets its owner choose a password
+    link_expires TIMESTAMP,
+    totp_secret TEXT,                       -- encrypted with a key made from AUTH_SECRET
+    totp_on BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_step BIGINT NOT NULL DEFAULT 0,    -- which code was used last, none works twice
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_login TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_username ON accounts (lower(username));
+
+-- only a hash of the token is kept, so a copy of this table signs nobody in
+CREATE TABLE IF NOT EXISTS sessions (
+    id SERIAL PRIMARY KEY,
+    account_id INT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    address VARCHAR(64),
+    agent VARCHAR(300),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions (account_id);

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 import config from "../config.js";
+import { takeOverOperator } from "./operator.js";
 
 const { Pool, Client } = pg;
 
@@ -50,6 +51,22 @@ export const runSqlFile = async (name) => {
   await pool.query(sql);
 };
 
+// runs fn(client) inside begin/commit, rolling back on any error
+const inTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 const initialize = async () => {
   try {
     const client = await pool.connect();
@@ -60,6 +77,7 @@ const initialize = async () => {
     await createDatabaseIfMissing();
   }
   await runSqlFile("schema.sql");
+  await inTransaction(takeOverOperator);
   const { rows } = await pool.query(
     "SELECT pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = current_database()"
   );
@@ -100,22 +118,7 @@ const guard = async (fn) => {
 const db = {
   query: (text, values) => guard(() => pool.query(text, values)),
 
-  // runs fn(client) inside begin/commit, rolling back on any error
-  transaction: (fn) =>
-    guard(async () => {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        const result = await fn(client);
-        await client.query("COMMIT");
-        return result;
-      } catch (err) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw err;
-      } finally {
-        client.release();
-      }
-    }),
+  transaction: (fn) => guard(() => inTransaction(fn)),
 
   ping: async () => {
     try {

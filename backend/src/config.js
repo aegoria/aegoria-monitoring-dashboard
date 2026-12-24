@@ -16,7 +16,7 @@ const list = (value) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-// without a fixed secret every restart signs users out, which is fine for local work only
+// nothing is signed with it at the moment. what comes next needs one, so it is still asked for
 let authSecret = env.AUTH_SECRET ?? "";
 if (authSecret.length < 32) {
   if (env.NODE_ENV === "production") {
