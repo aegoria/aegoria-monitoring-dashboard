@@ -443,6 +443,16 @@ test("an owner who mistyped is told apart from a stranger", async () => {
   assert.notEqual(body.suggestion.verdict, "false_alarm");
 });
 
+test("the sample data loads over what is there", async () => {
+  await ingest(sample());
+  await call("/incidents/1/investigation", { method: "POST" });
+  const { runSqlFile } = await import("../src/db/db.js");
+  await runSqlFile("seed_data.sql");
+  await runSqlFile("schema.sql");
+  assert.equal((await call("/incidents")).body.total, 0);
+  assert.ok((await call("/logs")).body.total > 50);
+});
+
 test("threat groups, their software and the published reports", async () => {
   const groups = (await call("/groups")).body;
   assert.ok(groups.items.length > 150);
