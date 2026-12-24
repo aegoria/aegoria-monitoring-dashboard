@@ -19,6 +19,7 @@ export const errorHandler = (err, req, res, next) => {
     console.error(`[error] ${req.method} ${req.originalUrl}`, err);
     return res.status(status).json({ error: "internal server error" });
   }
+  if (err.details?.retry_after) res.set("Retry-After", String(err.details.retry_after));
   const message = err.type === "entity.parse.failed" ? "request body is not valid json" : err.message;
-  return res.status(status).json({ error: message });
+  return res.status(status).json({ error: message, ...err.details });
 };

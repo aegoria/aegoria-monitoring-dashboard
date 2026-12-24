@@ -16,7 +16,8 @@ const list = (value) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-// nothing is signed with it at the moment. what comes next needs one, so it is still asked for
+// known browsers are recognized with it. without a fixed one every restart forgets them, which is fine for local
+// work only
 let authSecret = env.AUTH_SECRET ?? "";
 if (authSecret.length < 32) {
   if (env.NODE_ENV === "production") {
@@ -30,6 +31,8 @@ const config = {
   port: int(env.PORT, 3001),
   host: env.HOST || "127.0.0.1",
   corsOrigins: list(env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173"),
+  // whose word is taken for the address of a visitor, such as the nginx in front of the api. nobody's by default
+  trustProxy: list(env.TRUST_PROXY),
   db: {
     host: env.DB_HOST || "localhost",
     port: int(env.DB_PORT, 5432),

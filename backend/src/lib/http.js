@@ -1,15 +1,21 @@
 // small request helpers shared by every route
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  // details are sent along with the message
+  constructor(status, message, details = {}) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
 export const badRequest = (message) => new HttpError(400, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
 export const conflict = (message) => new HttpError(409, message);
+export const tooMany = (what, seconds) => {
+  const minutes = Math.ceil(seconds / 60);
+  return new HttpError(429, `too many ${what}, try again in ${minutes} minute${minutes === 1 ? "" : "s"}`, { retry_after: seconds });
+};
 
 // wraps async handlers so rejections reach the error middleware
 export const handle = (fn) => (req, res, next) => {

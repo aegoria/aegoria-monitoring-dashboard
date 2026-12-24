@@ -1,47 +1,34 @@
 import config from "./config.js";
-import { badRequest, handle, HttpError } from "./lib/http.js";
+import { atAccount, fromPlace, network } from "./lib/attempts.js";
+import { badRequest, handle, HttpError, tooMany } from "./lib/http.js";
 import { hashPassword, verifyPassword } from "./lib/passwords.js";
-import { newToken, safeEqual } from "./lib/secrets.js";
+import { deviceOf, newDevice, newToken, safeEqual } from "./lib/secrets.js";
 import { findAccount, ROLES } from "./services/accountService.js";
 import { recordFailure } from "./services/recordService.js";
 import { createSession, findSession } from "./services/sessionService.js";
 
 export const publicUser = ({ id, username, name, role, from_environment }) => ({ id, username, name, role, from_environment });
 
-// fixed window limiter keyed by client address
-export const attempts = new Map();
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 10;
-
-const tooManyAttempts = (key) => {
-  const now = Date.now();
-  const entry = attempts.get(key);
-  if (!entry || now - entry.start > WINDOW_MS) {
-    attempts.set(key, { start: now, count: 1 });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > MAX_ATTEMPTS;
-};
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of attempts) if (now - entry.start > WINDOW_MS) attempts.delete(key);
-}, WINDOW_MS).unref();
-
 // names that do not exist take as long to refuse as wrong passwords
 const NOBODY = await hashPassword(newToken());
 
 export const login = async (req, res) => {
-  const { username, password } = req.body ?? {};
+  const { username, password, device } = req.body ?? {};
   if (typeof username !== "string" || typeof password !== "string" || !username.trim() || username.length > 200) {
     throw badRequest("username and password are required");
   }
-  if (tooManyAttempts(req.ip)) throw new HttpError(429, "too many attempts, wait a few minutes");
+  const name = username.trim().toLowerCase(); // for counting. postgres has its own idea of the lower case of an É
   const account = await findAccount(username.trim());
   if (account?.from_environment && !account.password) {
     throw new HttpError(503, "sign in is not set up, set ADMIN_PASSWORD on the server to at least 8 characters");
   }
+
+  // a browser that signed in to this account before is a place of its own, so not even somebody at the same
+  // address can use up its attempts
+  const known = account && deviceOf(account.id, device);
+  const place = known ? `device ${known}` : network(req.ip);
+  const wait = atAccount.take(`${place} ${name}`) || fromPlace.take(place);
+  if (wait) throw tooMany("failed attempts from here", wait);
 
   const right = await verifyPassword(password, account?.password ?? NOBODY);
   if (!right || !account?.password) {
@@ -49,13 +36,18 @@ export const login = async (req, res) => {
     await recordFailure({ address: req.ip }, account ? `failed to sign in as ${account.username}` : "failed to sign in with a name that does not exist");
     throw new HttpError(401, "wrong username or password");
   }
+  fromPlace.giveBack(place);
   if (account.disabled) throw new HttpError(403, "this account is disabled, ask an admin");
 
-  attempts.delete(req.ip);
+  atAccount.forget(`${place} ${name}`);
 
   const agent = req.get("user-agent")?.slice(0, 300) ?? null;
   const session = await createSession(account, { address: req.ip, agent });
-  res.json({ ...session, user: publicUser(account) });
+  res.json({
+    ...session,
+    user: publicUser(account),
+    device: known ? device : newDevice(account.id)
+  });
 };
 
 export const requireAuth = handle(async (req, res, next) => {

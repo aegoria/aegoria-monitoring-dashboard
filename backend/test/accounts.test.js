@@ -4,21 +4,22 @@ import { after, before, beforeEach, mock, test } from "node:test";
 import { PASSWORD, sample, start } from "./server.js";
 
 let server, app, base, call, config, db, signIn;
-let attempts, takeOverOperator, passwords;
+let takeOverOperator, limits, passwords;
 
+const FOREIGN = { "X-Forwarded-For": "203.0.113.66" };
 const GOOD = "a kettle on the third shelf";
 
 before(async () => {
-  server = await start("aegoria_test_accounts");
+  server = await start("aegoria_test_accounts", { TRUST_PROXY: "loopback" });
   ({ app, base, call, config, db, signIn } = server);
   await call("/health");
   ({ takeOverOperator } = await import("../src/db/operator.js"));
-  ({ attempts } = await import("../src/auth.js"));
+  limits = await import("../src/lib/attempts.js");
   passwords = await import("../src/lib/passwords.js");
 });
 
 beforeEach(async () => {
-  attempts.clear();
+  for (const limit of [limits.atAccount, limits.fromPlace, limits.confirmations]) limit.clear();
   await db.query("DELETE FROM accounts WHERE NOT from_environment");
   await db.query("DELETE FROM sessions");
   await db.query("TRUNCATE incident_notes, incidents, alerts, audit_logs, reports RESTART IDENTITY CASCADE");
@@ -35,7 +36,7 @@ const join = async (username, role, password = GOOD) => {
   await call("/auth/link", { method: "POST", body: { token: body.link.token, password } });
   const session = await signIn(username, password);
   assert.equal(session.status, 200, JSON.stringify(session.body));
-  return { id: body.account.id, token: session.body.token };
+  return { id: body.account.id, token: session.body.token, device: session.body.device };
 };
 
 const recorded = async (area) =>
@@ -193,7 +194,7 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
   await server.ingest(sample());
   const reader = await join("rea", "reader");
   const analyst = await join("ana", "analyst");
-  const elsewhere = await signIn("ana", GOOD, {}, { "User-Agent": "the old laptop" });
+  const elsewhere = await signIn("ana", GOOD, {}, { "X-Forwarded-For": "192.0.2.201", "User-Agent": "the old laptop" });
   assert.equal(elsewhere.status, 200);
   await call("/incidents/1/investigation", { method: "POST", as: analyst.token });
   await call("/accounts", { method: "POST", as: await admin(), body: { username: "lee", name: "lee", role: "reader" } });
@@ -210,7 +211,7 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
   const { rows: stored } = await db.query(`
     SELECT password AS secret FROM accounts UNION SELECT link_hash FROM accounts UNION SELECT token_hash FROM sessions`);
   const secrets = [...stored.map((r) => r.secret).filter(Boolean), config.ingestToken, config.auth.secret, config.db.password,
-    "the old laptop"]; // where a colleague is signed in is for admins
+    "192.0.2.201", "the old laptop"]; // where a colleague signs in from is for admins
   assert.ok(secrets.length > 8, `${secrets.length} secrets`);
 
   const before = await contents();
@@ -262,14 +263,86 @@ test("there is always an admin left", async () => {
   assert.equal((await call("/accounts/9999", { method: "PATCH", as: token, body: { role: "reader" } })).status, 404);
 });
 
+test("a stranger cannot lock a colleague out", async () => {
+  const sara = await join("sara", "analyst");
+  const fail = (headers, times) => Promise.all(Array.from({ length: times }, () => signIn("sara", "a wrong guess", {}, headers)));
+
+  // from somewhere else, as often as they like
+  const guesses = await fail(FOREIGN, 12);
+  assert.equal(guesses.filter((g) => g.status === 401).length, 5);
+  assert.equal(guesses.filter((g) => g.status === 429).length, 7);
+  assert.ok(Number(guesses.find((g) => g.status === 429).headers.get("retry-after")) > 800);
+  assert.equal((await signIn("sara", GOOD, {}, FOREIGN)).status, 429); // not even the right password from there
+  assert.equal((await signIn("sara", GOOD)).status, 200);
+
+  // from the very same address, such as the next desk. the browser sara used before is told apart from theirs
+  await fail({}, 6);
+  assert.equal((await signIn("sara", GOOD)).status, 429);
+  assert.equal((await signIn("sara", GOOD, { device: sara.device })).status, 200);
+
+  // that is no way around the limit: her own browser has its own, and nobody can make one up
+  await Promise.all(Array.from({ length: 6 }, () => signIn("sara", "a wrong guess", { device: sara.device })));
+  assert.equal((await signIn("sara", GOOD, { device: sara.device })).status, 429);
+  assert.equal((await signIn("sara", GOOD, { device: `${sara.device}.x` })).status, 429);
+  assert.equal((await signIn("sara", GOOD, { device: "made.up" })).status, 429);
+});
+
+test("after a quarter of an hour the count starts again", async () => {
+  await join("sara", "analyst");
+  for (let i = 0; i < 6; i += 1) await signIn("sara", "a wrong guess");
+  assert.equal((await signIn("sara", GOOD)).status, 429);
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 60 * 1000 + 1000 });
+  try {
+    assert.equal((await signIn("sara", GOOD)).status, 200);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("one place cannot go through all the names", async () => {
+  const names = Array.from({ length: 30 }, (_, i) => signIn(`user${i}`, "Winter2026!", {}, FOREIGN));
+  const tried = (await Promise.all(names)).filter((a) => a.status === 401);
+  assert.equal(tried.length, 20);
+  assert.equal((await signIn("admin", PASSWORD)).status, 200);
+});
+
+test("an address is only taken from a proxy that was named", async () => {
+  app.set("trust proxy", false);
+  try {
+    for (let i = 0; i < 5; i += 1) await signIn("admin", "a wrong guess", {}, { "X-Forwarded-For": `203.0.113.${i}` });
+    assert.equal((await signIn("admin", PASSWORD, {}, { "X-Forwarded-For": "203.0.113.99" })).status, 429);
+  } finally {
+    app.set("trust proxy", config.trustProxy);
+  }
+  assert.equal((await recorded("sign in"))[0].address, "127.0.0.1");
+});
+
+test("a whole ipv6 network counts as one place", () => {
+  assert.equal(limits.network("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(limits.network("2001:db8:1:2:aaaa::1"), limits.network("2001:0db8:1:2::ffff"));
+  assert.notEqual(limits.network("2001:db8:1:2::1"), limits.network("2001:db8:1:3::1"));
+  assert.equal(limits.network("::1"), limits.network("0:0:0:0:0:0:0:1"));
+  assert.equal(limits.network("fe80::1%eth0"), "fe80:0:0:0::/64");
+});
+
+test("a session that was left open does not reveal the password", async () => {
+  const { token } = await join("sara", "analyst");
+  const change = (current) => call("/auth/password", { method: "POST", as: token, body: { current, password: "another long sentence" } });
+  const guesses = await Promise.all(Array.from({ length: 9 }, (_, i) => change(`guess number ${i}`)));
+  assert.equal(guesses.filter((g) => g.status === 403).length, 5);
+  assert.equal(guesses.filter((g) => g.status === 429).length, 4);
+  assert.equal((await change(GOOD)).status, 429);
+  assert.match((await recorded("accounts"))[0].what, /wrong password/);
+});
+
 test("sessions can be listed and ended", async () => {
   const sara = await join("sara", "analyst");
-  const second = (await signIn("sara", GOOD, {}, { "User-Agent": "the laptop" })).body.token;
+  const second = (await signIn("sara", GOOD, {}, { "User-Agent": "the laptop", ...FOREIGN })).body.token;
   const { body: list } = await call("/auth/sessions", { as: sara.token });
   assert.equal(list.length, 2);
   assert.deepEqual(list.map((s) => s.current).sort(), [false, true]);
   const laptop = list.find((s) => s.agent === "the laptop");
-  assert.equal(laptop.address, "127.0.0.1");
+  assert.equal(laptop.address, "203.0.113.66");
   assert.ok(!JSON.stringify(list).includes("hash"));
 
   // nobody ends a session of somebody else this way

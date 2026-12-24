@@ -1,6 +1,7 @@
 import db from "../db/db.js";
 import { record } from "../db/record.js";
-import { conflict, HttpError, notFound } from "../lib/http.js";
+import { confirmations } from "../lib/attempts.js";
+import { conflict, HttpError, notFound, tooMany } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/passwords.js";
 import { hashToken, newToken } from "../lib/secrets.js";
 import { endSessions } from "./sessionService.js";
@@ -32,11 +33,14 @@ const publicAccount = async (client, id) =>
 // asks for the password again before anything that could lock the owner out, so an unattended console is not enough
 const confirmOwner = async (user, password) => {
   if (typeof password !== "string" || !password) throw new HttpError(400, "your current password is required");
+  const wait = confirmations.take(user.id);
+  if (wait) throw tooMany("wrong passwords", wait);
   const { rows } = await db.query("SELECT password FROM accounts WHERE id = $1", [user.id]);
   if (!rows[0]?.password || !(await verifyPassword(password, rows[0].password))) {
     await record(db, user, "accounts", "gave a wrong password when asked for it again");
     throw new HttpError(403, "that is not your current password");
   }
+  confirmations.forget(user.id);
 };
 
 export const changePassword = async (user, current, next) => {
