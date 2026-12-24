@@ -218,6 +218,12 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_username ON accounts (lower(username));
 
+CREATE TABLE IF NOT EXISTS recovery_codes (
+    account_id INT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    code_hash CHAR(64) NOT NULL,
+    PRIMARY KEY (account_id, code_hash)
+);
+
 -- only a hash of the token is kept, so a copy of this table signs nobody in
 CREATE TABLE IF NOT EXISTS sessions (
     id SERIAL PRIMARY KEY,

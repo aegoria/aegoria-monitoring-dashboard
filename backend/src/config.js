@@ -16,10 +16,11 @@ const list = (value) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-// known browsers are recognized with it. without a fixed one every restart forgets them, which is fine for local
-// work only
+// protects second factors and lets known browsers be recognized. one that changes with every restart is fine for
+// trying things out, but not for a second factor
 let authSecret = env.AUTH_SECRET ?? "";
-if (authSecret.length < 32) {
+const secretIsTemporary = authSecret.length < 32;
+if (secretIsTemporary) {
   if (env.NODE_ENV === "production") {
     throw new Error("AUTH_SECRET must be at least 32 characters in production");
   }
@@ -45,6 +46,7 @@ const config = {
     password: env.ADMIN_PASSWORD || "",
     displayName: env.ADMIN_DISPLAY_NAME || "security lead",
     secret: authSecret,
+    secretIsTemporary,
     ttlSeconds: int(env.AUTH_TTL_HOURS, 8) * 3600
   },
   ingestToken: env.AEGORIA_INGEST_TOKEN || "",

@@ -4,7 +4,7 @@ import { after, before, beforeEach, mock, test } from "node:test";
 import { PASSWORD, sample, start } from "./server.js";
 
 let server, app, base, call, config, db, signIn;
-let takeOverOperator, limits, passwords;
+let takeOverOperator, limits, passwords, totp;
 
 const FOREIGN = { "X-Forwarded-For": "203.0.113.66" };
 const GOOD = "a kettle on the third shelf";
@@ -16,10 +16,11 @@ before(async () => {
   ({ takeOverOperator } = await import("../src/db/operator.js"));
   limits = await import("../src/lib/attempts.js");
   passwords = await import("../src/lib/passwords.js");
+  totp = await import("../src/lib/totp.js");
 });
 
 beforeEach(async () => {
-  for (const limit of [limits.atAccount, limits.fromPlace, limits.confirmations]) limit.clear();
+  for (const limit of [limits.atAccount, limits.fromPlace, limits.codes, limits.confirmations]) limit.clear();
   await db.query("DELETE FROM accounts WHERE NOT from_environment");
   await db.query("DELETE FROM sessions");
   await db.query("TRUNCATE incident_notes, incidents, alerts, audit_logs, reports RESTART IDENTITY CASCADE");
@@ -194,7 +195,8 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
   await server.ingest(sample());
   const reader = await join("rea", "reader");
   const analyst = await join("ana", "analyst");
-  const elsewhere = await signIn("ana", GOOD, {}, { "X-Forwarded-For": "192.0.2.201", "User-Agent": "the old laptop" });
+  const code = codeOf(await withSecondFactor(analyst), 1);
+  const elsewhere = await signIn("ana", GOOD, { code }, { "X-Forwarded-For": "192.0.2.201", "User-Agent": "the old laptop" });
   assert.equal(elsewhere.status, 200);
   await call("/incidents/1/investigation", { method: "POST", as: analyst.token });
   await call("/accounts", { method: "POST", as: await admin(), body: { username: "lee", name: "lee", role: "reader" } });
@@ -209,10 +211,11 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
     return sums;
   };
   const { rows: stored } = await db.query(`
-    SELECT password AS secret FROM accounts UNION SELECT link_hash FROM accounts UNION SELECT token_hash FROM sessions`);
+    SELECT password AS secret FROM accounts UNION SELECT link_hash FROM accounts UNION SELECT totp_secret FROM accounts
+    UNION SELECT token_hash FROM sessions UNION SELECT code_hash FROM recovery_codes`);
   const secrets = [...stored.map((r) => r.secret).filter(Boolean), config.ingestToken, config.auth.secret, config.db.password,
     "192.0.2.201", "the old laptop"]; // where a colleague signs in from is for admins
-  assert.ok(secrets.length > 8, `${secrets.length} secrets`);
+  assert.ok(secrets.length > 15, `${secrets.length} secrets`);
 
   const before = await contents();
   let opened = 0;
@@ -323,6 +326,99 @@ test("a whole ipv6 network counts as one place", () => {
   assert.notEqual(limits.network("2001:db8:1:2::1"), limits.network("2001:db8:1:3::1"));
   assert.equal(limits.network("::1"), limits.network("0:0:0:0:0:0:0:1"));
   assert.equal(limits.network("fe80::1%eth0"), "fe80:0:0:0::/64");
+});
+
+test("codes are the ones rfc 6238 expects", () => {
+  const secret = Buffer.from("12345678901234567890");
+  for (const [seconds, code] of [[59, "287082"], [1111111109, "081804"], [1234567890, "005924"], [2000000000, "279037"], [20000000000, "353130"]]) {
+    assert.equal(totp.codeAt(secret, Math.floor(seconds / 30)), code);
+    assert.equal(totp.stepOf(secret, code, seconds * 1000 + 30_000), Math.floor(seconds / 30));
+    assert.equal(totp.stepOf(secret, code, seconds * 1000 + 90_000), undefined);
+  }
+  assert.equal(totp.base32(secret), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+});
+
+const fromBase32 = (text) => {
+  const bits = [...text].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  return Buffer.from(bits.match(/.{8}/g).map((b) => Number.parseInt(b, 2)));
+};
+const codeOf = (secret, shift = 0) => totp.codeAt(fromBase32(secret), Math.floor(Date.now() / 30_000) + shift);
+// spends the code of this half minute, so the next one to use is codeOf(secret, 1)
+const withSecondFactor = async (person) => {
+  const { body } = await call("/auth/second-factor", { method: "POST", as: person.token, body: { password: GOOD } });
+  const confirmed = await call("/auth/second-factor/confirm", { method: "POST", as: person.token, body: { code: codeOf(body.secret) } });
+  assert.equal(confirmed.status, 200);
+  return body.secret;
+};
+
+test("a second factor is asked for, and no code works twice", async () => {
+  const sara = await join("sara", "analyst");
+  const setup = (path, body) => call(`/auth/second-factor${path}`, { method: "POST", as: sara.token, body });
+  assert.equal((await setup("/confirm", { code: "123456" })).status, 409);
+  assert.equal((await setup("", { password: "not hers" })).status, 403);
+  const { body: started } = await setup("", { password: GOOD });
+  assert.match(started.uri, /^otpauth:\/\/totp\/aegoria%3Asara\?secret=[A-Z2-7]{32}&issuer=aegoria$/);
+  assert.equal((await signIn("sara", GOOD)).status, 200); // not on before a first code
+  assert.equal((await setup("/confirm", { code: "000000" })).status, 403);
+  const first = codeOf(started.secret, -1);
+  const { body: on } = await setup("/confirm", { code: first });
+  assert.equal(on.recovery_codes.length, 8);
+  assert.equal((await setup("", { password: GOOD })).status, 409);
+
+  const without = await signIn("sara", GOOD);
+  assert.deepEqual([without.status, without.body.needs, without.body.token], [401, "code", undefined]);
+  assert.equal((await signIn("sara", "a wrong guess", { code: codeOf(started.secret) })).body.needs, undefined);
+  assert.equal((await signIn("sara", GOOD, { code: first })).status, 401);
+  const code = codeOf(started.secret);
+  const both = await Promise.all([signIn("sara", GOOD, { code }), signIn("sara", GOOD, { code: ` ${code.slice(0, 3)} ${code.slice(3)} ` })]);
+  assert.deepEqual(both.map((b) => b.status).sort(), [200, 401]);
+  assert.equal(both.find((b) => b.status === 200).body.user.second_factor, true);
+
+  const [recovery] = on.recovery_codes;
+  assert.equal((await signIn("sara", GOOD, { code: recovery.toUpperCase().replaceAll("-", " ") })).status, 200);
+  assert.equal((await signIn("sara", GOOD, { code: recovery })).status, 401);
+  assert.match((await recorded("sign in")).find((r) => r.who === "sara").what, /recovery code, 7 left/);
+
+  const stored = (await db.query("SELECT totp_secret FROM accounts WHERE id = $1", [sara.id])).rows[0].totp_secret;
+  assert.ok(!stored.includes(started.secret));
+
+  assert.equal((await setup("/remove", { password: "not hers" })).status, 403);
+  assert.equal((await setup("/remove", { password: GOOD })).status, 200);
+  assert.equal((await signIn("sara", GOOD)).status, 200);
+});
+
+test("codes cannot be guessed, and the browser she knows still gets in", async () => {
+  const sara = await join("sara", "analyst");
+  const secret = await withSecondFactor(sara);
+  // somebody who has her password, from many places at once
+  const guesses = Array.from({ length: 15 }, (_, i) => signIn("sara", GOOD, { code: "000000" }, { "X-Forwarded-For": `198.51.100.${i}` }));
+  const answers = (await Promise.all(guesses)).map((a) => a.status);
+  assert.equal(answers.filter((s) => s === 401).length, 10);
+  assert.equal(answers.filter((s) => s === 429).length, 5);
+  assert.equal((await signIn("sara", GOOD, { code: codeOf(secret, 1), device: sara.device })).status, 200);
+  assert.match((await recorded("sign in"))[1].what, /had the right password for sara but a wrong code/);
+});
+
+test("an admin helps somebody who lost their phone", async () => {
+  const sara = await join("sara", "analyst");
+  await withSecondFactor(sara);
+  const as = await admin();
+  assert.equal((await call("/accounts", { as })).body.find((a) => a.id === sara.id).second_factor, true);
+  assert.equal((await call(`/accounts/${sara.id}/second-factor`, { method: "DELETE", as })).status, 200);
+  assert.equal((await signIn("sara", GOOD)).status, 200);
+  assert.deepEqual((await recorded("accounts"))[0], { who: "admin", address: "127.0.0.1", what: "removed the second factor of sara" });
+});
+
+test("no second factor on a server that would forget its key", async () => {
+  const { token } = await join("sara", "analyst");
+  config.auth.secretIsTemporary = true;
+  try {
+    const refused = await call("/auth/second-factor", { method: "POST", as: token, body: { password: GOOD } });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /AUTH_SECRET/);
+  } finally {
+    config.auth.secretIsTemporary = false;
+  }
 });
 
 test("a session that was left open does not reveal the password", async () => {

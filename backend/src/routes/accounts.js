@@ -4,6 +4,7 @@ import express from "express";
 import { badRequest, handle, parseChoice, parseId, parsePage, parseText } from "../lib/http.js";
 import { changeAccount, createAccount, endSessionsOf, fetchAccounts, newLink, ROLES } from "../services/accountService.js";
 import { AREAS, checkRecord, fetchRecord } from "../services/recordService.js";
+import { removeSecondFactorOf } from "../services/secondFactorService.js";
 import { fetchSessions } from "../services/sessionService.js";
 
 export const accounts = express.Router();
@@ -53,6 +54,14 @@ accounts.patch(
 );
 
 accounts.post("/:id/link", handle(async (req, res) => res.json(await newLink(req.user, parseId(req.params.id)))));
+
+accounts.delete(
+  "/:id/second-factor",
+  handle(async (req, res) => {
+    await removeSecondFactorOf(req.user, parseId(req.params.id));
+    res.json({ second_factor: false });
+  })
+);
 
 accounts.get("/:id/sessions", handle(async (req, res) => res.json(await fetchSessions(parseId(req.params.id)))));
 accounts.delete("/:id/sessions", handle(async (req, res) => res.json({ ended: await endSessionsOf(req.user, parseId(req.params.id)) })));

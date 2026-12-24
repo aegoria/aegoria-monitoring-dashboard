@@ -43,7 +43,8 @@ class Attempts {
 export const atAccount = new Attempts(5); // at one account from one place
 export const fromPlace = new Attempts(20); // from one place at any account
 
-// this one can only be used up by somebody who has a session of the account
+// these two can only be used up by somebody who has the password of the account, or a session of it
+export const codes = new Attempts(10);
 export const confirmations = new Attempts(5);
 
 // an ipv6 connection usually comes with a whole /64 to pick addresses from, so that counts as one place

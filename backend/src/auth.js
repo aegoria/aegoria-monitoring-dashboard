@@ -1,22 +1,26 @@
 import config from "./config.js";
-import { atAccount, fromPlace, network } from "./lib/attempts.js";
+import { atAccount, codes, fromPlace, network } from "./lib/attempts.js";
 import { badRequest, handle, HttpError, tooMany } from "./lib/http.js";
 import { hashPassword, verifyPassword } from "./lib/passwords.js";
 import { deviceOf, newDevice, newToken, safeEqual } from "./lib/secrets.js";
 import { findAccount, ROLES } from "./services/accountService.js";
 import { recordFailure } from "./services/recordService.js";
+import { spendCode } from "./services/secondFactorService.js";
 import { createSession, findSession } from "./services/sessionService.js";
 
-export const publicUser = ({ id, username, name, role, from_environment }) => ({ id, username, name, role, from_environment });
+export const publicUser = ({ id, username, name, role, from_environment, second_factor }) => ({
+  id, username, name, role, from_environment, second_factor
+});
 
 // names that do not exist take as long to refuse as wrong passwords
 const NOBODY = await hashPassword(newToken());
 
 export const login = async (req, res) => {
-  const { username, password, device } = req.body ?? {};
+  const { username, password, code, device } = req.body ?? {};
   if (typeof username !== "string" || typeof password !== "string" || !username.trim() || username.length > 200) {
     throw badRequest("username and password are required");
   }
+  if (code !== undefined && (typeof code !== "string" || code.length > 40)) throw badRequest("that is not a code");
   const name = username.trim().toLowerCase(); // for counting. postgres has its own idea of the lower case of an É
   const account = await findAccount(username.trim());
   if (account?.from_environment && !account.password) {
@@ -39,13 +43,29 @@ export const login = async (req, res) => {
   fromPlace.giveBack(place);
   if (account.disabled) throw new HttpError(403, "this account is disabled, ask an admin");
 
+  let how = "signed in";
+  if (account.totp_on) {
+    if (!code) {
+      atAccount.giveBack(`${place} ${name}`);
+      throw new HttpError(401, "enter the code from your authenticator app", { needs: "code" });
+    }
+    const tries = known ? place : account.id;
+    const pause = codes.take(tries);
+    if (pause) throw tooMany("wrong codes", pause);
+    how = await spendCode(account, code);
+    if (!how) {
+      await recordFailure({ address: req.ip }, `had the right password for ${account.username} but a wrong code`);
+      throw new HttpError(401, "that code is wrong or was used already", { needs: "code" });
+    }
+    codes.forget(tries);
+  }
   atAccount.forget(`${place} ${name}`);
 
   const agent = req.get("user-agent")?.slice(0, 300) ?? null;
-  const session = await createSession(account, { address: req.ip, agent });
+  const session = await createSession(account, { address: req.ip, agent }, how);
   res.json({
     ...session,
-    user: publicUser(account),
+    user: publicUser({ ...account, second_factor: account.totp_on }),
     device: known ? device : newDevice(account.id)
   });
 };

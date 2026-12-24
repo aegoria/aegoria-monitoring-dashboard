@@ -15,6 +15,21 @@ export const safeEqual = (a, b) => {
 
 const keyFor = (purpose) => Buffer.from(crypto.hkdfSync("sha256", config.auth.secret, "", purpose, 32));
 
+export const encrypt = (bytes) => {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", keyFor("second factor"), iv);
+  const data = Buffer.concat([cipher.update(bytes), cipher.final()]);
+  return [iv, cipher.getAuthTag(), data].map((part) => part.toString("base64url")).join(".");
+};
+
+// throws when it was encrypted with another AUTH_SECRET
+export const decrypt = (text) => {
+  const [iv, tag, data] = text.split(".").map((part) => Buffer.from(part, "base64url"));
+  const cipher = crypto.createDecipheriv("aes-256-gcm", keyFor("second factor"), iv, { authTagLength: 16 });
+  cipher.setAuthTag(tag);
+  return Buffer.concat([cipher.update(data), cipher.final()]);
+};
+
 // a browser that signed in to an account gets one of these, and is recognized by it the next time. it opens
 // nothing, it only keeps a stranger's wrong guesses from being counted against its owner
 const signDevice = (account, id) =>

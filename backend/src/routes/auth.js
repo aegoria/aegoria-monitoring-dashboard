@@ -5,6 +5,7 @@ import { login, publicUser, requireAuth } from "../auth.js";
 import { badRequest, handle, parseId } from "../lib/http.js";
 import { passwordProblem } from "../lib/passwords.js";
 import { changePassword, choosePassword, findLink } from "../services/accountService.js";
+import { confirmSecondFactor, startSecondFactor, stopSecondFactor } from "../services/secondFactorService.js";
 import { endOwnSessions, fetchSessions, signOut } from "../services/sessionService.js";
 
 const router = express.Router();
@@ -57,5 +58,23 @@ router.get(
 );
 router.delete("/sessions", handle(async (req, res) => res.json({ ended: await endOwnSessions(req.user) })));
 router.delete("/sessions/:id", handle(async (req, res) => res.json({ ended: await endOwnSessions(req.user, parseId(req.params.id)) })));
+
+router.post("/second-factor", handle(async (req, res) => res.json(await startSecondFactor(req.user, req.body?.password))));
+
+router.post(
+  "/second-factor/confirm",
+  handle(async (req, res) => {
+    if (typeof req.body?.code !== "string") throw badRequest("code is required");
+    res.json({ recovery_codes: await confirmSecondFactor(req.user, req.body.code.replace(/\s/g, "")) });
+  })
+);
+
+router.post(
+  "/second-factor/remove",
+  handle(async (req, res) => {
+    await stopSecondFactor(req.user, req.body?.password);
+    res.json({ second_factor: false });
+  })
+);
 
 export default router;

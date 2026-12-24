@@ -11,7 +11,7 @@ export const ROLES = ["reader", "analyst", "admin"];
 const LINK_HOURS = 72;
 
 const PUBLIC = `
-  a.id, a.username, a.name, a.role, a.from_environment, a.disabled, a.last_login,
+  a.id, a.username, a.name, a.role, a.from_environment, a.disabled, a.totp_on AS second_factor, a.last_login,
   a.password IS NOT NULL AS has_password,
   CASE WHEN a.link_expires > NOW() THEN a.link_expires END AS link_expires
 `;
@@ -21,7 +21,7 @@ export const findAccount = async (username) => {
   return rows[0] ?? null;
 };
 
-const lockAccount = async (client, id) => {
+export const lockAccount = async (client, id) => {
   const { rows } = await client.query("SELECT * FROM accounts WHERE id = $1 FOR UPDATE", [id]);
   if (!rows[0]) throw notFound("account");
   return rows[0];
@@ -31,7 +31,7 @@ const publicAccount = async (client, id) =>
   (await client.query(`SELECT ${PUBLIC} FROM accounts a WHERE a.id = $1`, [id])).rows[0];
 
 // asks for the password again before anything that could lock the owner out, so an unattended console is not enough
-const confirmOwner = async (user, password) => {
+export const confirmOwner = async (user, password) => {
   if (typeof password !== "string" || !password) throw new HttpError(400, "your current password is required");
   const wait = confirmations.take(user.id);
   if (wait) throw tooMany("wrong passwords", wait);

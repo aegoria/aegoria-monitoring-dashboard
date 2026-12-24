@@ -5,7 +5,7 @@ import { notFound } from "../lib/http.js";
 import { endStreams } from "../lib/live.js";
 import { hashToken, newToken } from "../lib/secrets.js";
 
-export const createSession = async (account, { address, agent }) => {
+export const createSession = async (account, { address, agent }, how) => {
   await db.query("DELETE FROM sessions WHERE expires_at < NOW()");
   return db.transaction(async (client) => {
     const token = newToken();
@@ -15,7 +15,7 @@ export const createSession = async (account, { address, agent }) => {
       [account.id, hashToken(token), address, agent, config.auth.ttlSeconds]
     );
     await client.query("UPDATE accounts SET last_login = NOW() WHERE id = $1", [account.id]);
-    await record(client, { username: account.username, address }, "sign in", "signed in");
+    await record(client, { username: account.username, address }, "sign in", how);
     return { token, expires_at: rows[0].expires_at };
   });
 };
@@ -24,7 +24,7 @@ export const createSession = async (account, { address, agent }) => {
 export const findSession = async (token, address) => {
   const { rows } = await db.query(
     `SELECT s.id AS session, s.expires_at, s.last_seen < NOW() - interval '1 minute' AS stale,
-            a.id, a.username, a.name, a.role, a.from_environment
+            a.id, a.username, a.name, a.role, a.from_environment, a.totp_on AS second_factor
      FROM sessions s JOIN accounts a ON a.id = s.account_id
      WHERE s.token_hash = $1 AND s.expires_at > NOW() AND NOT a.disabled`,
     [hashToken(token)]
