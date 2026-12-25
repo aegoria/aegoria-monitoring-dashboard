@@ -39,7 +39,9 @@ export const start = async (database, env = {}) => {
   const call = async (path, { method = "GET", body, headers = {}, as } = {}) => {
     const response = await fetch(base + path, {
       method,
-      headers: { ...(as && { Authorization: `Bearer ${as}` }), ...(body !== undefined && { "Content-Type": "application/json" }), ...headers },
+      // a connection that stays open leaves a timer in fetch. a test that replaces the timers cannot stop it any more,
+      // and when it goes off the whole run fails, seconds after the last test passed
+      headers: { Connection: "close", ...(as && { Authorization: `Bearer ${as}` }), ...(body !== undefined && { "Content-Type": "application/json" }), ...headers },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body)
     });
     const text = await response.text();
