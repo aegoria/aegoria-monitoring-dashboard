@@ -72,8 +72,9 @@ const initialize = async () => {
     const client = await pool.connect();
     client.release();
   } catch (err) {
-    // 3d000: database does not exist. postgres hangs up after saying so, and windows can lose the words
-    if (!["3D000", "ECONNRESET"].includes(err.code)) throw err;
+    // 3d000: database does not exist. postgres hangs up after saying so, and windows can lose the words. what is left
+    // then is a reset, or an end without a code
+    if (err.code && !["3D000", "ECONNRESET"].includes(err.code)) throw err;
     await createDatabaseIfMissing();
   }
   await runSqlFile("schema.sql");
