@@ -21,7 +21,7 @@ the engine gives events, findings and incidents ids that stay the same however o
 
 after each change the api tells every open console over `GET /live`, and the console reloads what it is showing. the message only says that something changed, so no data goes that way.
 
-everything else requires signing in, and can only be read, apart from changing a status and adding a note.
+everything else requires signing in, and what somebody can change depends on their [role](#people-and-roles).
 
 ## setup
 
@@ -39,7 +39,25 @@ npm run dev:api
 npm run dev:web
 ```
 
-the console is at http://localhost:5173. to get data in, run the pipeline from the ai-model repo (`python run_aegoria_demo.py --demo`), or load the sample data with `npm run db:seed`. note that seeding empties every table first, including any reports you've stored.
+the console is at http://localhost:5173. sign in as `admin` with your `ADMIN_PASSWORD`. to get data in, run the pipeline from the ai-model repo (`python run_aegoria_demo.py --demo`), or load the sample data with `npm run db:seed`. note that seeding empties every table first, including any reports you've stored.
+
+## people and roles
+
+the account from `backend/.env` is an admin and always works, also after an update from a version that had no others. an admin adds everybody else on the **team** page, with a name, a username and a role. that gives a link to send them. it works once within three days, and behind it they choose their own password, so nobody else ever knows it.
+
+| role | can |
+| :-- | :-- |
+| reader | see everything, change nothing |
+| analyst | also investigate, change statuses, add notes and close incidents |
+| admin | also manage accounts, read the record and take out imported logs |
+
+on **your account** everybody can change their password, end sessions they left open somewhere, and turn on a second factor: codes from an authenticator app, plus eight recovery codes for the day the phone is gone. a changed role, a disabled account and an ended session count at once.
+
+guessing passwords is slowed down without letting a stranger lock somebody out. wrong passwords are counted for the place they come from, 5 for one account and 20 in all within a quarter of an hour, never for the account alone. a browser that signed in before is a place of its own, so its owner still gets in when somebody at the same address used up the tries.
+
+the **record** on the team page says who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports. the api can only add to it, the database refuses to change or delete an entry, and every entry is sealed together with the one before it, so a change made by going around that shows. somebody with the password of the database could still cut off the end. that is why the page shows the newest seal: keep it somewhere else and look for it later.
+
+if somebody lost their phone and the recovery codes, an admin takes their second factor off on the team page. if it happened to the only admin, it takes the database: `UPDATE accounts SET totp_on = FALSE, totp_secret = NULL WHERE username = 'admin';`
 
 ## configuration
 
@@ -50,10 +68,11 @@ all settings live in `backend/.env`. the example file lists every one of them.
 | `PORT`, `HOST` | `3001`, `127.0.0.1` | where the api listens |
 | `CORS_ORIGINS` | the vite dev server | comma separated |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `5432`, `postgres`, `postgres`, `monitoring_db` | |
-| `ADMIN_USERNAME` | `admin` | |
-| `ADMIN_PASSWORD` | none | at least 8 characters. sign in is disabled until it's set |
-| `AUTH_SECRET` | random | at least 32 characters. if you leave it empty in development, a new one is generated on each start and everyone gets signed out on restart. required in production |
+| `ADMIN_USERNAME`, `ADMIN_DISPLAY_NAME` | `admin`, `security lead` | the account that always works. if you change the username, the former account is disabled |
+| `ADMIN_PASSWORD` | none | at least 8 characters. that account cannot sign in until it's set, and changing it ends its sessions |
+| `AUTH_SECRET` | random | at least 32 characters. second factors are encrypted with it, so without it they cannot be turned on, and after a change they can only be passed with a recovery code. required in production |
 | `AUTH_TTL_HOURS` | `8` | how long a session lasts |
+| `TRUST_PROXY` | none | proxies in front of the api, comma separated: addresses, networks or `loopback` and `uniquelocal`. without it everybody behind a proxy counts as one place when signing in |
 | `AEGORIA_INGEST_TOKEN` | none | at least 16 characters. must match the value in `ai-model/.env` |
 | `AEGORIA_RUST_URL`, `AEGORIA_AI_URL` | ports 3000 and 5001 on localhost | where the system page looks for the other services |
 | `BODY_LIMIT` | `32mb` | largest report accepted |
@@ -74,7 +93,8 @@ the frontend needs no configuration for local use. if the api runs somewhere els
 - **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
 - **devices** lists each machine seen in the data, with links to its logs and alerts.
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
-- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button to take them out again, and where outside data comes from.
+- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button for admins to take them out again, and where outside data comes from.
+- **team**, for admins, has the accounts and the record. **your account** is behind your name.
 
 an internet facing server is guessed at all day by strangers. when three or more of them only guessed on the same host and day, the engine puts them together in one **background** incident that never scores above 30. the incident list leaves them out unless you ask for them.
 
@@ -100,34 +120,46 @@ the interface is deliberately plain: dark, monochrome, on a fixed grid, with num
 | method | path | access |
 | :-- | :-- | :-- |
 | get | `/health` | public |
-| post | `/auth/login` | public, 10 attempts per 15 minutes |
-| get | `/auth/me` | signed in |
+| post | `/auth/login` | public, limited, see above |
+| post | `/auth/link` | whoever has a link from an admin |
+| get | `/auth/me` | reader |
+| post | `/auth/logout`, `/auth/password` | reader |
+| get, delete | `/auth/sessions`, `/auth/sessions/:id` | reader, their own |
+| post | `/auth/second-factor`, `/auth/second-factor/confirm`, `/auth/second-factor/remove` | reader, their own |
 | post | `/reports` | ingest token |
-| get | `/reports`, `/reports/:id` | signed in |
-| get | `/logs`, `/logs/facets`, `/logs/:id` | signed in |
-| get | `/alerts`, `/alerts/:id` | signed in |
-| patch | `/alerts/:id/status` | signed in |
-| get | `/devices`, `/devices/:id` | signed in |
-| get | `/incidents`, `/incidents/:id` | signed in |
-| patch | `/incidents/:id/status` | signed in |
-| post | `/incidents/:id/notes` | signed in |
-| get | `/dashboard/summary`, `/dashboard/activity` | signed in |
-| get | `/attack`, `/search?q=`, `/system` | signed in |
-| get | `/cases`, `/cases/:id`, `/techniques/:id` | signed in |
-| get | `/groups`, `/groups/:id`, `/software/:id`, `/library` | signed in |
-| get | `/addresses`, `/addresses/:ip`, `/addresses/blocklist` | signed in |
-| get, post | `/incidents/:id/investigation` | signed in |
-| post, patch | `/incidents/:id/steps`, `/incidents/:id/steps/:step` | signed in |
-| post | `/incidents/:id/verdict` | signed in |
-| get | `/incidents/:id/report` | signed in, markdown |
-| get, delete | `/imports`, `/imports/:source` | signed in |
-| get | `/live` | signed in, server sent events |
+| get | `/reports`, `/reports/:id` | reader |
+| get | `/logs`, `/logs/facets`, `/logs/:id` | reader |
+| get | `/alerts`, `/alerts/:id` | reader |
+| patch | `/alerts/:id/status` | analyst |
+| get | `/devices`, `/devices/:id` | reader |
+| get | `/incidents`, `/incidents/:id` | reader |
+| patch | `/incidents/:id/status` | analyst |
+| post | `/incidents/:id/notes` | analyst |
+| get | `/dashboard/summary`, `/dashboard/activity` | reader |
+| get | `/attack`, `/search?q=`, `/system` | reader |
+| get | `/cases`, `/cases/:id`, `/techniques/:id` | reader |
+| get | `/groups`, `/groups/:id`, `/software/:id`, `/library` | reader |
+| get | `/addresses`, `/addresses/:ip`, `/addresses/blocklist` | reader |
+| get | `/incidents/:id/investigation` | reader |
+| post | `/incidents/:id/investigation`, `/incidents/:id/verdict` | analyst |
+| post, patch | `/incidents/:id/steps`, `/incidents/:id/steps/:step` | analyst |
+| get | `/incidents/:id/report` | reader, markdown |
+| get | `/imports` | reader |
+| delete | `/imports/:source` | admin |
+| get | `/live` | reader, server sent events |
+| get, post, patch | `/accounts`, `/accounts/:id` | admin |
+| post | `/accounts/:id/link` | admin |
+| delete | `/accounts/:id/second-factor` | admin |
+| get, delete | `/accounts/:id/sessions`, `/accounts/:id/sessions/:session` | admin |
+| get | `/record`, `/record/check` | admin |
 
 ## security notes
 
-sessions are signed tokens checked with constant time comparison, and the ingest token is checked the same way, before anything of the report is read. queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
+passwords are kept as scrypt hashes, and session tokens, links and recovery codes only as sha256, so a copy of the database signs nobody in. a session is looked up on every request and ends after `AUTH_TTL_HOURS`. what an account may do is checked by the api, the console only leaves out buttons that would fail. the ingest token is compared in constant time, before anything of the report is read.
 
-there is a single operator account configured through the environment. if you need several users with different roles, that would have to be added.
+queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
+
+for people on other machines put https in front of the console. it is served over plain http, and passwords would travel readable.
 
 ## tests
 
@@ -137,7 +169,7 @@ npm run lint
 npm run build
 ```
 
-the api tests create a database called `aegoria_test` on the server from your `DB_` settings, and drop it again on the next run. they never touch the database named in `DB_NAME`.
+the api tests create databases of their own on the server from your `DB_` settings, with names that start with `aegoria_test`, and drop them again on the next run. they never touch the database named in `DB_NAME`.
 
 ## docker
 
@@ -151,9 +183,9 @@ backend/
     app.js         middleware and routes
     server.js      starts and stops the app
     config.js      reads and checks the environment
-    auth.js        login, sessions, ingest token
-    db/            connection pool, database creation, transactions
-    lib/           input validation, errors, live updates
+    auth.js        signing in, roles, ingest token
+    db/            connection pool, database creation, transactions, the record
+    lib/           passwords, codes, attempts, input validation, errors, live updates
     routes/        one file per resource
     services/      the sql behind each resource
   scripts/
@@ -177,7 +209,7 @@ docs/              screenshots
 
 ## outside data
 
-`backend/data/attack.json` holds the techniques, defenses, campaigns, groups, software and the published reports behind them, from [mitre att&ck](https://attack.mitre.org) 20.1. it is built by `backend/scripts/build-attack.mjs` from one pinned release, checked against its sha256. att&ck may be used and shared with mitre's notice, which is in `backend/data/NOTICE.md` and on every page that shows it. two kinds of entries are left out on purpose: campaigns and groups without any technique, and entries naming vendors of tools used to build this project.
+`backend/data/attack.json` holds the techniques, defenses, campaigns, groups, software and the published reports behind them, from [mitre att&ck](https://attack.mitre.org) 20.1. it is built by `backend/scripts/build-attack.mjs` from one pinned release, checked against its sha256. att&ck may be used and shared with mitre's notice, which is in `backend/data/NOTICE.md` and on every page that shows it. left out are campaigns and groups without any technique, and C0062, C0064 and S9045.
 
 ## credits
 

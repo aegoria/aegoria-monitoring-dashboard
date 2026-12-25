@@ -3,11 +3,13 @@
 openapi: 3.0.3
 info:
   title: aegoria dashboard api
-  version: 3.0.0
+  version: 4.0.0
   description: >
-    storage, auth and read api behind the aegoria console. the pipeline orchestrator
-    posts reports with a shared ingest token, analysts read everything else with a
-    signed session token from /auth/login. all timestamps are utc.
+    storage, accounts and read api behind the aegoria console. the pipeline orchestrator
+    posts reports with a shared ingest token, people sign in at /auth/login and send the
+    token they get as authorization bearer. there are three roles: a reader may get
+    everything here except /accounts and /record, an analyst may also change incidents and
+    alerts, an admin everything. whoever may not gets a 403. all timestamps are utc.
 
 servers:
   - url: http://127.0.0.1:3001
@@ -16,6 +18,7 @@ servers:
 tags:
   - name: health
   - name: auth
+  - name: accounts
   - name: reports
   - name: logs
   - name: alerts
@@ -60,8 +63,10 @@ paths:
   /auth/login:
     post:
       tags: [auth]
-      summary: exchange operator credentials for a session token
-      description: limited to 10 attempts per client every 15 minutes.
+      summary: sign in
+      description: >
+        wrong passwords are counted for the address they come from, 5 for one account and 20 in all within
+        15 minutes. a browser that sends the device token of an earlier sign in is counted on its own.
       security: []
       requestBody:
         required: true
@@ -73,6 +78,8 @@ paths:
               properties:
                 username: { type: string }
                 password: { type: string, format: password }
+                code: { type: string, description: "from the authenticator app, or a recovery code" }
+                device: { type: string, description: what an earlier sign in from this browser returned }
       responses:
         "200":
           description: signed in
@@ -84,11 +91,39 @@ paths:
                   token: { type: string }
                   expires_at: { type: string, format: date-time }
                   user: { $ref: "#/components/schemas/user" }
-        "401": { $ref: "#/components/responses/unauthorized" }
+                  device: { type: string }
+        "401":
+          description: wrong username or password. with needs set to code the password was right and a code is missing or wrong
+          content:
+            application/json:
+              example: { error: enter the code from your authenticator app, needs: code }
+        "403":
+          description: the account is disabled
         "429":
-          description: too many attempts, try again later
+          description: too many failed attempts, retry_after says how many seconds to wait
         "503":
-          description: login is disabled because ADMIN_PASSWORD is not set
+          description: this is the account from the server's settings and ADMIN_PASSWORD is not set
+
+  /auth/link:
+    post:
+      tags: [auth]
+      summary: choose a password with the link an admin made
+      description: without a password it only says whose link it is.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                password: { type: string, format: password, minLength: 12, maxLength: 200 }
+      responses:
+        "200": { description: "username, and name when there was no password" }
+        "400": { $ref: "#/components/responses/bad_request" }
+        "404": { description: "used, replaced by a newer one, or older than three days" }
 
   /auth/me:
     get:
@@ -105,6 +140,225 @@ paths:
                   user: { $ref: "#/components/schemas/user" }
                   expires_at: { type: string, format: date-time }
         "401": { $ref: "#/components/responses/unauthorized" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: end this session
+      responses:
+        "200": { description: the token is worth nothing any more }
+
+  /auth/password:
+    post:
+      tags: [auth]
+      summary: change your password, which ends your other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, password]
+              properties:
+                current: { type: string, format: password }
+                password: { type: string, format: password, minLength: 12, maxLength: 200 }
+      responses:
+        "200": { description: changed }
+        "400": { $ref: "#/components/responses/bad_request" }
+        "403": { description: current is wrong }
+        "409": { description: "the account from the server's settings, its password is changed there" }
+
+  /auth/sessions:
+    get:
+      tags: [auth]
+      summary: where you are signed in
+      responses:
+        "200":
+          description: your sessions, the last used first. current marks the one that asks
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/session" } }
+    delete:
+      tags: [auth]
+      summary: end all your sessions but this one
+      responses:
+        "200": { description: how many ended }
+
+  /auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      summary: end one of your sessions
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200": { description: ended }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /auth/second-factor:
+    post:
+      tags: [auth]
+      summary: start setting up an authenticator app
+      requestBody: { $ref: "#/components/requestBodies/own_password" }
+      responses:
+        "200": { description: "secret and uri, the one an authenticator app reads from a qr code" }
+        "403": { description: wrong password }
+        "409": { description: "there is one already, or the server has no AUTH_SECRET" }
+
+  /auth/second-factor/confirm:
+    post:
+      tags: [auth]
+      summary: turn it on with a first code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], properties: { code: { type: string, example: "081804" } } }
+      responses:
+        "200": { description: "recovery_codes, eight of them, only shown now" }
+        "403": { description: the code does not fit }
+
+  /auth/second-factor/remove:
+    post:
+      tags: [auth]
+      summary: turn it off
+      requestBody: { $ref: "#/components/requestBodies/own_password" }
+      responses:
+        "200": { description: it is off }
+        "403": { description: wrong password }
+
+  /accounts:
+    get:
+      tags: [accounts]
+      summary: everybody who has an account
+      responses:
+        "200":
+          description: accounts, with the number of sessions
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/account" } }
+        "403": { $ref: "#/components/responses/forbidden" }
+    post:
+      tags: [accounts]
+      summary: add somebody
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, name, role]
+              properties:
+                username: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{1,39}$" }
+                name: { type: string, maxLength: 80 }
+                role: { $ref: "#/components/schemas/role" }
+      responses:
+        "201": { $ref: "#/components/responses/account_with_link" }
+        "409": { description: the username is taken }
+
+  /accounts/{id}:
+    patch:
+      tags: [accounts]
+      summary: change the name or the role, disable or enable
+      description: works at once, disabling also ends the sessions. not for your own account or the one from the server's settings.
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 80 }
+                role: { $ref: "#/components/schemas/role" }
+                disabled: { type: boolean }
+      responses:
+        "200":
+          description: the account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/account" }
+        "404": { $ref: "#/components/responses/not_found" }
+        "409": { description: "your own account, or the one from the server's settings" }
+
+  /accounts/{id}/link:
+    post:
+      tags: [accounts]
+      summary: a new link to choose a password. an earlier one stops working
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200": { $ref: "#/components/responses/account_with_link" }
+        "409": { description: "disabled, your own account, or the one from the server's settings" }
+
+  /accounts/{id}/second-factor:
+    delete:
+      tags: [accounts]
+      summary: take off the second factor of somebody who lost the phone
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200": { description: it is off }
+
+  /accounts/{id}/sessions:
+    get:
+      tags: [accounts]
+      summary: where somebody is signed in
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: the sessions
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/session" } }
+    delete:
+      tags: [accounts]
+      summary: end all of them
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200": { description: how many ended }
+
+  /accounts/{id}/sessions/{session}:
+    delete:
+      tags: [accounts]
+      summary: end one of them
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: session, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: ended }
+        "404": { $ref: "#/components/responses/not_found" }
+
+  /record:
+    get:
+      tags: [accounts]
+      summary: who did what, newest first
+      parameters:
+        - { name: area, in: query, schema: { type: string, enum: [sign in, accounts, incidents, alerts, imports] } }
+        - { name: q, in: query, description: "a person, an address or a word", schema: { type: string, maxLength: 120 } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: a page of entries
+          content:
+            application/json:
+              example:
+                items: [{ id: 4, at: "2026-12-01T09:00:00.000Z", who: lead, address: 192.0.2.10, area: accounts, what: created the account ben as analyst }]
+                total: 1
+                limit: 50
+                offset: 0
+
+  /record/check:
+    get:
+      tags: [accounts]
+      summary: whether the record was changed behind the api's back
+      parameters:
+        - { name: seal, in: query, description: "a newest seal that was kept somewhere else, to see whether the end was cut off", schema: { type: string, minLength: 64, maxLength: 64 } }
+      responses:
+        "200": { description: "entries, broken_at (the first entry that does not fit, or null), noted_at (the entry of the given seal, or null) and the newest seal" }
 
   /reports:
     post:
@@ -638,7 +892,7 @@ paths:
   /imports/{source}:
     delete:
       tags: [system]
-      summary: removes everything an import brought in
+      summary: removes everything an import brought in. for admins
       parameters:
         - { name: source, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,39}$" } }
       responses:
@@ -703,7 +957,32 @@ components:
       description: free text search
       schema: { type: string, maxLength: 120 }
 
+  requestBodies:
+    own_password:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, required: [password], properties: { password: { type: string, format: password } } }
+
   responses:
+    account_with_link:
+      description: the account, and the token for a link. it is shown once and works once
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              account: { $ref: "#/components/schemas/account" }
+              link:
+                type: object
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+    forbidden:
+      description: the role is not enough
+      content:
+        application/json:
+          example: { error: "this needs the role admin, yours is reader" }
     bad_request:
       description: invalid input, the message says which field
       content:
@@ -721,12 +1000,41 @@ components:
           example: { error: alert not found }
 
   schemas:
+    role:
+      type: string
+      enum: [reader, analyst, admin]
+
     user:
       type: object
       properties:
+        id: { type: integer }
         username: { type: string }
         name: { type: string }
-        role: { type: string }
+        role: { $ref: "#/components/schemas/role" }
+        from_environment: { type: boolean, description: "the account from the server's settings" }
+        second_factor: { type: boolean }
+
+    account:
+      allOf:
+        - { $ref: "#/components/schemas/user" }
+        - type: object
+          properties:
+            disabled: { type: boolean }
+            has_password: { type: boolean }
+            last_login: { type: string, format: date-time, nullable: true }
+            link_expires: { type: string, format: date-time, nullable: true, description: set while a link is waiting to be used }
+            sessions: { type: integer }
+
+    session:
+      type: object
+      properties:
+        id: { type: integer }
+        address: { type: string }
+        agent: { type: string, nullable: true, description: what the browser calls itself }
+        created_at: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        current: { type: boolean }
 
     page:
       type: object

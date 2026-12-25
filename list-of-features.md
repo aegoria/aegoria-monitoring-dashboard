@@ -77,6 +77,17 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - the list of imported logs, with a button to take each one out again
 - where the outside data comes from, and its licence
 
+### team and your account
+
+- everybody has an account of their own: readers see everything, analysts work on incidents and alerts, admins also look after accounts and imports
+- an admin adds somebody and gets a link to send them. it works once, and behind it they choose their own password
+- a second factor for whoever wants one: codes from an authenticator app, and eight recovery codes for when the phone is gone
+- see where you are signed in, and end what you left open somewhere. admins can do that for everybody
+- a changed role, a disabled account or an ended session counts at once
+- the record lists who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports, searchable
+- the record can only grow. a check shows whether somebody changed it in the database, and a seal to keep elsewhere shows whether its end was cut off
+- the account from the server's settings is an admin and always works, so nobody can be locked out for good
+
 ## getting around
 
 - press `/` or ctrl k anywhere to search incidents, alerts, devices, addresses, cases and groups
@@ -96,9 +107,11 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 
 ## security
 
-- everything except the health check needs a sign in, and sessions end when the tab closes
-- sign in is limited to 10 tries every 15 minutes
-- tokens are checked in constant time, and the report token before any of the report is read
+- everything except the health check needs a sign in. sessions end when the tab closes, and on the server when you sign out
+- the api checks what each role may do on every request. a test calls every endpoint as a stranger, a reader and an analyst
+- passwords are kept as scrypt hashes, session tokens and links as sha256, and second factors encrypted
+- wrong passwords are counted for the place they come from and never for the account alone, so a stranger cannot lock a colleague out
+- the report token is compared in constant time, before any of the report is read
 - every query is parameterized and every input is checked, so bad input gets a clear message
 - standard security headers, a fixed list of allowed origins, and localhost only unless told otherwise
 - if postgres goes away, the api answers that it is unavailable instead of crashing
@@ -106,8 +119,8 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 
 ## for developers
 
-- every endpoint is described in `backend/swagger-help.yaml`
-- 23 api tests run against a real postgres, in a database of their own
+- every endpoint is described in `backend/swagger-help.yaml`, and a test notices when one is missing there
+- the api tests run against a real postgres, in databases of their own
 - type checks, lint and a build run on every pull request
 - `npm run db:seed` loads sample data
 - docker targets for the api and the console

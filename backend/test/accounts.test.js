@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, mock, test } from "node:test";
 
 import { PASSWORD, sample, start } from "./server.js";
@@ -146,6 +147,19 @@ const routes = (stack = app._router.stack, prefix = "") =>
     const mounted = /^\^((?:\\\/[\w-]+)*)/.exec(layer.regexp.source)[1].replaceAll("\\", "");
     return layer.handle.stack ? routes(layer.handle.stack, prefix + mounted) : [];
   });
+
+test("every route is described in swagger-help.yaml", async () => {
+  const text = await readFile(new URL("../swagger-help.yaml", import.meta.url), "utf8");
+  const described = [];
+  let path;
+  for (const line of text.slice(0, text.indexOf("\ncomponents:")).split(/\r?\n/)) {
+    path = /^  (\/\S*):$/.exec(line)?.[1] ?? path;
+    const method = /^    (get|post|patch|delete):$/.exec(line)?.[1];
+    if (method) described.push(`${method.toUpperCase()} ${path}`);
+  }
+  const registered = routes().map(([method, pattern]) => `${method} ${pattern.replace(/:(\w+)/g, "{$1}").replace(/(.)\/$/, "$1")}`);
+  assert.deepEqual(described.sort(), registered.sort());
+});
 
 const EXAMPLES = { devices: "web-prod-01", addresses: "203.0.113.66", cases: "C0024", groups: "G0016", software: "S0154", techniques: "T1110" };
 const filled = (pattern) => pattern.replace(/:\w+/g, EXAMPLES[pattern.split("/")[1]] ?? "1");
