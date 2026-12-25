@@ -2,11 +2,12 @@ import { useState, type FormEvent } from "react";
 import { encode } from "uqr";
 
 import Sessions from "../components/Sessions";
+import { StoppedList } from "../components/Stopped";
 import { ErrorLine, PageHead, Section } from "../components/ui";
-import { api } from "../lib/api";
+import { api, devices } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadFile, fmtDateTime, ROLE_HELP } from "../lib/format";
-import type { SignedIn, User } from "../lib/types";
+import type { SignedIn, StoppedSignIn, User } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
 // runs something that can fail, and keeps what went wrong for the form it belongs to
@@ -25,6 +26,13 @@ function useAction() {
     }
   };
   return { busy, error, run };
+}
+
+// with a new password or second factor the api forgets the browsers it knew, all but the one this is done in
+async function changeLogin<T extends { device: string }>(user: User, path: string, body: unknown) {
+  const res = await api.post<T>(path, body);
+  devices.set(user.username, res.device);
+  return res;
 }
 
 function PasswordField({ label, value, onChange, fresh = false }: { label: string; value: string; onChange: (v: string) => void; fresh?: boolean }) {
@@ -57,7 +65,7 @@ function Password({ user }: { user: User }) {
     setDone(false);
     void run(async () => {
       if (next !== again) throw new Error("the new password and its repetition do not match");
-      await api.post("/auth/password", { current, password: next });
+      await changeLogin(user, "/auth/password", { current, password: next });
       setCurrent("");
       setNext("");
       setAgain("");
@@ -114,7 +122,7 @@ function SecondFactor({ user, onChanged }: { user: User; onChanged: () => Promis
     e.preventDefault();
     void run(async () => {
       if (user.second_factor) {
-        await api.post("/auth/second-factor/remove", { password });
+        await changeLogin(user, "/auth/second-factor/remove", { password });
         await onChanged();
       } else {
         setSetup(await api.post("/auth/second-factor", { password }));
@@ -125,7 +133,7 @@ function SecondFactor({ user, onChanged }: { user: User; onChanged: () => Promis
   const confirm = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const res = await api.post<{ recovery_codes: string[] }>("/auth/second-factor/confirm", { code });
+      const res = await changeLogin<{ recovery_codes: string[]; device: string }>(user, "/auth/second-factor/confirm", { code });
       setRecovery(res.recovery_codes);
       setSetup(null);
       setCode("");
@@ -171,6 +179,28 @@ function SecondFactor({ user, onChanged }: { user: User; onChanged: () => Promis
   );
 }
 
+function WasItYou({ user }: { user: User }) {
+  const { data, reload } = useQuery<StoppedSignIn[]>("/auth/stopped");
+  const { busy, error, run } = useAction();
+  const own = data?.filter((s) => s.account_id === user.id) ?? [];
+  if (own.length === 0) return null;
+  const claim = (address: string) => run(async () => {
+    await api.delete(`/auth/stopped/${encodeURIComponent(address)}`);
+    reload();
+  });
+  return (
+    <Section title="was this you?" className="warned">
+      <p className="prose">
+        somebody had the right password for your account, but no right code to go with it. if that was not you, your password is
+        out: {user.from_environment ? <>change <code>ADMIN_PASSWORD</code> in the settings of the dashboard</> : "change it below"},
+        and everywhere else you use it.
+      </p>
+      <StoppedList items={own} busy={busy} onClaim={claim} />
+      {error && <ErrorLine message={error} />}
+    </Section>
+  );
+}
+
 export default function Account() {
   const { user, signOut, refresh } = useAuth();
   const sessions = useQuery<SignedIn[]>("/auth/sessions");
@@ -180,6 +210,7 @@ export default function Account() {
   return (
     <div className="page">
       <PageHead title="your account" meta={`${user.name} / ${user.username}`} actions={<button className="btn" onClick={signOut}>sign out</button>} />
+      <WasItYou user={user} />
       <div className="grid">
         <Section title="you" className="span-5">
           <dl className="kv">

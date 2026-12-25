@@ -22,7 +22,10 @@ export const takeOverOperator = async (client) => {
        password = $3, disabled = FALSE, link_hash = NULL, link_expires = NULL`,
     [username, displayName, same ? (known?.password ?? null) : usable ? await hashPassword(password) : null]
   );
-  if (known && !same) await client.query("DELETE FROM sessions WHERE account_id = $1", [known.id]);
+  if (known && !same) {
+    await client.query("DELETE FROM sessions WHERE account_id = $1", [known.id]);
+    await client.query("DELETE FROM stopped_sign_ins WHERE account_id = $1", [known.id]);
+  }
   // or they would be good again if somebody enables the former account
   await client.query("DELETE FROM sessions s USING accounts a WHERE a.id = s.account_id AND a.disabled");
 

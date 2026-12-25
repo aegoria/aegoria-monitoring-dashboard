@@ -237,6 +237,16 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions (account_id);
 
+-- sign ins that had the right password, and then a wrong code or none
+CREATE TABLE IF NOT EXISTS stopped_sign_ins (
+    account_id INT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    address VARCHAR(64) NOT NULL,
+    wrong_codes INT NOT NULL DEFAULT 0,
+    first_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (account_id, address)
+);
+
 -- the record: who did what. entries are numbered without gaps, and each has a seal made from itself and the
 -- seal before it, so one that was changed or taken out later shows. the api can only add to it. whoever has the
 -- password of the database can still remove the triggers, but not make the old seals fit

@@ -12,9 +12,10 @@ export class HttpError extends Error {
 export const badRequest = (message) => new HttpError(400, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
 export const conflict = (message) => new HttpError(409, message);
-export const tooMany = (what, seconds) => {
+export const tooMany = (what, seconds, help = "") => {
   const minutes = Math.ceil(seconds / 60);
-  return new HttpError(429, `too many ${what}, try again in ${minutes} minute${minutes === 1 ? "" : "s"}`, { retry_after: seconds });
+  const [n, unit] = minutes < 90 ? [minutes, "minute"] : [Math.ceil(minutes / 60), "hour"];
+  return new HttpError(429, `too many ${what}, try again in ${n} ${unit}${n === 1 ? "" : "s"}${help}`, { retry_after: seconds });
 };
 
 // wraps async handlers so rejections reach the error middleware

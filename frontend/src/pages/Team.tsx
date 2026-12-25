@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 
 import Sessions from "../components/Sessions";
+import { StoppedList } from "../components/Stopped";
 import { Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Section, Segmented } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count, fmtDateTime, fmtNumber, fmtRelative, ROLE_HELP } from "../lib/format";
-import type { Account, AccountLink, Page, RecordCheck, RecordEntry, Role, SignedIn } from "../lib/types";
+import type { Account, AccountLink, Page, RecordCheck, RecordEntry, Role, SignedIn, StoppedSignIn } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
 const ROLES: { value: Role; label: string }[] = [
@@ -106,7 +107,9 @@ function AddSomeone({ onClose, onAdded }: { onClose: () => void; onAdded: () => 
   );
 }
 
-function Person({ account: a, self, onClose, onChanged }: { account: Account; self: boolean; onClose: () => void; onChanged: () => void }) {
+function Person({ account: a, stopped, self, onClose, onChanged }: {
+  account: Account; stopped: StoppedSignIn[]; self: boolean; onClose: () => void; onChanged: () => void;
+}) {
   const sessions = useQuery<SignedIn[]>(`/accounts/${a.id}/sessions`);
   const [name, setName] = useState(a.name);
   const [link, setLink] = useState<AccountLink | null>(null);
@@ -149,6 +152,16 @@ function Person({ account: a, self, onClose, onChanged }: { account: Account; se
           <dt>last signed in</dt>
           <dd className="mono">{a.last_login ? `${fmtDateTime(a.last_login)} utc` : "never"}</dd>
         </dl>
+        {stopped.length > 0 && (
+          <div className="field">
+            <span className="label hot">somebody had the password</span>
+            <p className="muted" style={{ margin: 0 }}>
+              it was right, but no right code followed. {self ? "your account page asks whether that was you."
+                : `ask ${a.name} whether that was them. if not, ${a.from_environment ? "ADMIN_PASSWORD has to be changed on the server." : "make a link for a new password."}`}
+            </p>
+            <StoppedList items={stopped} />
+          </div>
+        )}
         {fixed ? <p className="muted">{fixed}</p> : (
           <>
             <form className="field" onSubmit={(e) => { e.preventDefault(); void change({ name }); }}>
@@ -262,6 +275,8 @@ function Record() {
 export default function Team() {
   const { user } = useAuth();
   const list = useQuery<Account[]>("/accounts");
+  const stopped = useQuery<StoppedSignIn[]>("/auth/stopped");
+  const stoppedAt = (id: number) => stopped.data?.filter((s) => s.account_id === id) ?? [];
   const [open, setOpen] = useState<number | "new" | null>(null);
   const person = list.data?.find((a) => a.id === open);
 
@@ -281,7 +296,9 @@ export default function Team() {
                   onClick={() => setOpen(a.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
                   <td>{a.name}{a.id === user?.id && <span className="faint"> / you</span>}<span className="sub mono">{a.username}</span></td>
                   <td>{a.role}</td>
-                  <td className={a.disabled ? "faint" : "muted"}>{standing(a)}</td>
+                  <td className={a.disabled ? "faint" : "muted"}>
+                    {standing(a)}{stoppedAt(a.id).length > 0 && <span className="sub hot">somebody had the password</span>}
+                  </td>
                   <td className="muted">{a.last_login ? fmtRelative(a.last_login) : "never"}</td>
                   <td className="mono num">{a.sessions}</td>
                 </tr>
@@ -293,7 +310,10 @@ export default function Team() {
       <Section title="record" className="section"><Record /></Section>
 
       {open === "new" && <AddSomeone onClose={() => setOpen(null)} onAdded={list.reload} />}
-      {person && <Person key={person.id} account={person} self={person.id === user?.id} onClose={() => setOpen(null)} onChanged={list.reload} />}
+      {person && (
+        <Person key={person.id} account={person} stopped={stoppedAt(person.id)} self={person.id === user?.id}
+          onClose={() => setOpen(null)} onChanged={list.reload} />
+      )}
     </div>
   );
 }

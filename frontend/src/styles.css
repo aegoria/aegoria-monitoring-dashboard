@@ -990,6 +990,7 @@ tr.tall td {
 
 .kv a:hover,
 .evidence a,
+.notice-line a,
 td a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1319,6 +1320,10 @@ code.block {
   font-size: 13px;
 }
 
+.notice-line {
+  margin: 24px var(--gutter) 0;
+}
+
 .skeleton {
   height: 14px;
   background: linear-gradient(90deg, var(--surface), var(--raised), var(--surface));
@@ -1428,6 +1433,11 @@ code.block {
 
 .grid .stack .input {
   max-width: 360px;
+}
+
+.warned {
+  max-width: 780px;
+  margin-bottom: 40px;
 }
 
 .setup {

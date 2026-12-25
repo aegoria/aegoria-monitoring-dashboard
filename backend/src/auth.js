@@ -1,12 +1,15 @@
 import config from "./config.js";
+import db from "./db/db.js";
+import { record } from "./db/record.js";
 import { atAccount, codes, fromPlace, network } from "./lib/attempts.js";
 import { badRequest, handle, HttpError, tooMany } from "./lib/http.js";
 import { hashPassword, verifyPassword } from "./lib/passwords.js";
-import { deviceOf, newDevice, newToken, safeEqual } from "./lib/secrets.js";
+import { credentialsOf, deviceOf, newDevice, newToken, safeEqual } from "./lib/secrets.js";
 import { findAccount, ROLES } from "./services/accountService.js";
 import { recordFailure } from "./services/recordService.js";
 import { spendCode } from "./services/secondFactorService.js";
 import { createSession, findSession } from "./services/sessionService.js";
+import { forgetTypos, noteStopped } from "./services/stoppedService.js";
 
 export const publicUser = ({ id, username, name, role, from_environment, second_factor }) => ({
   id, username, name, role, from_environment, second_factor
@@ -29,7 +32,7 @@ export const login = async (req, res) => {
 
   // a browser that signed in to this account before is a place of its own, so not even somebody at the same
   // address can use up its attempts
-  const known = account && deviceOf(account.id, device);
+  const known = account && deviceOf(account, device);
   const place = known ? `device ${known}` : network(req.ip);
   const wait = atAccount.take(`${place} ${name}`) || fromPlace.take(place);
   if (wait) throw tooMany("failed attempts from here", wait);
@@ -47,17 +50,24 @@ export const login = async (req, res) => {
   if (account.totp_on) {
     if (!code) {
       atAccount.giveBack(`${place} ${name}`);
+      if (!known) {
+        await noteStopped(account, req.ip, 0);
+        await recordFailure({ address: req.ip }, `had the right password for ${account.username} and was asked for a code`);
+      }
       throw new HttpError(401, "enter the code from your authenticator app", { needs: "code" });
     }
-    const tries = known ? place : account.id;
+    const tries = known ? place : credentialsOf(account); // so a new password starts a new count
     const pause = codes.take(tries);
-    if (pause) throw tooMany("wrong codes", pause);
+    if (pause) throw tooMany("wrong codes", pause, ". a new password starts the count again");
     how = await spendCode(account, code);
     if (!how) {
-      await recordFailure({ address: req.ip }, `had the right password for ${account.username} but a wrong code`);
+      await noteStopped(account, req.ip, 1);
+      // not one of the failures that a flood hides. there are only ever a few of these
+      await record(db, { address: req.ip }, "sign in", `had the right password for ${account.username} but a wrong code`);
       throw new HttpError(401, "that code is wrong or was used already", { needs: "code" });
     }
-    codes.forget(tries);
+    codes.giveBack(tries);
+    await forgetTypos(account, req.ip);
   }
   atAccount.forget(`${place} ${name}`);
 
@@ -66,7 +76,7 @@ export const login = async (req, res) => {
   res.json({
     ...session,
     user: publicUser({ ...account, second_factor: account.totp_on }),
-    device: known ? device : newDevice(account.id)
+    device: known ? device : newDevice(account)
   });
 };
 

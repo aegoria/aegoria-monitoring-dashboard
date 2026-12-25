@@ -48,6 +48,16 @@ export interface SignedIn {
   current?: boolean;
 }
 
+// the password was right, but no right code followed
+export interface StoppedSignIn {
+  account_id: number;
+  username: string;
+  name: string;
+  address: string;
+  wrong_codes: number;
+  last_at: string;
+}
+
 export interface RecordEntry {
   id: number;
   at: string;

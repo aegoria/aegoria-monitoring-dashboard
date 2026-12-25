@@ -5,14 +5,15 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { connectLive, useLive } from "../lib/live";
 import { useQuery } from "../lib/useQuery";
-import type { Summary } from "../lib/types";
+import type { StoppedSignIn, Summary } from "../lib/types";
 import Boundary from "./Boundary";
 import Palette from "./Palette";
+import { StoppedNotice } from "./Stopped";
 
 const NAV = [
   { to: "/", label: "overview" },
-  { to: "/incidents", label: "incidents", count: "active_incidents" },
-  { to: "/alerts", label: "alerts", count: "open_alerts" },
+  { to: "/incidents", label: "incidents" },
+  { to: "/alerts", label: "alerts" },
   { to: "/attack", label: "techniques" },
   { to: "/cases", label: "cases" },
   { to: "/groups", label: "groups" },
@@ -22,8 +23,8 @@ const NAV = [
   { to: "/devices", label: "devices" },
   { to: "/reports", label: "reports" },
   { to: "/system", label: "system" }
-] as const satisfies readonly { to: string; label: string; count?: keyof Summary }[];
-const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }] as const;
+];
+const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }];
 
 type Health = "up" | "down" | "checking";
 
@@ -52,7 +53,14 @@ export default function Shell() {
   const pages = can("admin") ? ADMIN_NAV : NAV;
   const location = useLocation();
   const health = useHealth();
-  const summary = useQuery<Summary>("/dashboard/summary");
+  const summary = useQuery<Summary>("/dashboard/summary").data;
+  const stopped = useQuery<StoppedSignIn[]>("/auth/stopped").data ?? [];
+  // what waits for somebody on a page
+  const waiting: Record<string, number | undefined> = {
+    "/incidents": summary?.active_incidents,
+    "/alerts": summary?.open_alerts,
+    "/team": new Set(stopped.map((s) => s.account_id).filter((id) => id !== user?.id)).size
+  };
   const live = useLive();
   const [searching, setSearching] = useState(false);
 
@@ -93,9 +101,7 @@ export default function Shell() {
             <NavLink key={item.to} to={item.to} end={item.to === "/"}>
               <span className="idx">{String(i + 1).padStart(2, "0")}</span>
               <span>{item.label}</span>
-              {"count" in item && (summary.data?.[item.count] ?? 0) > 0 && (
-                <span className="count">{summary.data?.[item.count]}</span>
-              )}
+              {(waiting[item.to] ?? 0) > 0 && <span className="count">{waiting[item.to]}</span>}
             </NavLink>
           ))}
           <NavLink to="/account" className="small-only">account</NavLink>
@@ -122,6 +128,7 @@ export default function Shell() {
       </aside>
 
       <main className="main" id="main" tabIndex={-1}>
+        <StoppedNotice items={stopped} />
         {/* keyed by the address, so moving to another page clears an error */}
         <Boundary key={location.pathname}><Outlet /></Boundary>
       </main>

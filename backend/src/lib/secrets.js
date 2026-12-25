@@ -30,10 +30,14 @@ export const decrypt = (text) => {
   return Buffer.concat([cipher.update(data), cipher.final()]);
 };
 
+// something else as soon as the password or the second factor of an account is
+export const credentialsOf = ({ id, password, totp_on, totp_secret }) => hashToken([id, password, totp_on ? totp_secret : ""].join("/"));
+
 // a browser that signed in to an account gets one of these, and is recognized by it the next time. it opens
-// nothing, it only keeps a stranger's wrong guesses from being counted against its owner
+// nothing, it only keeps a stranger's wrong guesses from being counted against its owner. a new password or second
+// factor makes it worthless: whoever had the old password could have collected thousands, each with tries of its own
 const signDevice = (account, id) =>
-  crypto.createHmac("sha256", keyFor("known device")).update(`${account}/${id}`).digest("base64url");
+  crypto.createHmac("sha256", keyFor("known device")).update(`${credentialsOf(account)}/${id}`).digest("base64url");
 
 export const newDevice = (account) => {
   const id = crypto.randomBytes(12).toString("base64url");

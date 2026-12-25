@@ -37,6 +37,8 @@ erDiagram
 
 `sessions` holds who is signed in where. there and in `recovery_codes` and `accounts.link_hash` only the sha256 of a token is kept, so a copy of the database signs nobody in.
 
+`stopped_sign_ins` holds sign ins that had the right password and then a wrong code or none, until their owner says it was them or the password is another one.
+
 `record_entries` says who did what. triggers number the entries and seal each one together with the one before it, and refuse to change or delete any. so entries go in through `record_add()` and nothing else.
 
 `users` comes from the original schema and is only used by the sample data. it has nothing to do with signing in.

@@ -3,8 +3,9 @@ import { record } from "../db/record.js";
 import { confirmations } from "../lib/attempts.js";
 import { conflict, HttpError, notFound, tooMany } from "../lib/http.js";
 import { hashPassword, verifyPassword } from "../lib/passwords.js";
-import { hashToken, newToken } from "../lib/secrets.js";
+import { hashToken, newDevice, newToken } from "../lib/secrets.js";
 import { endSessions } from "./sessionService.js";
+import { forgetStopped } from "./stoppedService.js";
 
 // each may do everything the ones before it may
 export const ROLES = ["reader", "analyst", "admin"];
@@ -50,9 +51,14 @@ export const changePassword = async (user, current, next) => {
   await confirmOwner(user, current);
   const hash = await hashPassword(next);
   return db.transaction(async (client) => {
-    await client.query("UPDATE accounts SET password = $2, link_hash = NULL, link_expires = NULL WHERE id = $1", [user.id, hash]);
+    const { rows } = await client.query(
+      "UPDATE accounts SET password = $2, link_hash = NULL, link_expires = NULL WHERE id = $1 RETURNING *",
+      [user.id, hash]
+    );
     await endSessions(client, user.id, { except: user.session });
+    await forgetStopped(client, user.id);
     await record(client, user, "accounts", "changed their password");
+    return { device: newDevice(rows[0]) };
   });
 };
 
@@ -85,6 +91,7 @@ export const choosePassword = async (token, password, address) => {
     if (!rows[0]) throw deadLink();
     const [{ id, username }] = rows;
     await endSessions(client, id);
+    await forgetStopped(client, id);
     await record(client, { username, address }, "accounts", "chose a password with a link");
     return { username };
   });

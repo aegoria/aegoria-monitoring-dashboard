@@ -55,6 +55,8 @@ on **your account** everybody can change their password, end sessions they left 
 
 guessing passwords is slowed down without letting a stranger lock somebody out. wrong passwords are counted for the place they come from, 5 for one account and 20 in all within a quarter of an hour, never for the account alone. a browser that signed in before is a place of its own, so its owner still gets in when somebody at the same address used up the tries.
 
+somebody who found out a password still needs the code. ten wrong ones are allowed within six hours, which leaves them a chance of about 4% in a whole year of trying. and they are noticed: when a right password is not followed by a right code, the console asks the owner whether that was them, and tells every admin on the overview and the team page. it stays until the owner says yes or the password is changed.
+
 the **record** on the team page says who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports. the api can only add to it, the database refuses to change or delete an entry, and every entry is sealed together with the one before it, so a change made by going around that shows. somebody with the password of the database could still cut off the end. that is why the page shows the newest seal: keep it somewhere else and look for it later.
 
 if somebody lost their phone and the recovery codes, an admin takes their second factor off on the team page. if it happened to the only admin, it takes the database: `UPDATE accounts SET totp_on = FALSE, totp_secret = NULL WHERE username = 'admin';`

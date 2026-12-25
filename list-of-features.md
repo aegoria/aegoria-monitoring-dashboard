@@ -82,6 +82,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - everybody has an account of their own: readers see everything, analysts work on incidents and alerts, admins also look after accounts and imports
 - an admin adds somebody and gets a link to send them. it works once, and behind it they choose their own password
 - a second factor for whoever wants one: codes from an authenticator app, and eight recovery codes for when the phone is gone
+- when a right password was not followed by a right code, its owner is asked whether that was them, and admins see it without looking for it
 - see where you are signed in, and end what you left open somewhere. admins can do that for everybody
 - a changed role, a disabled account or an ended session counts at once
 - the record lists who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports, searchable
@@ -111,6 +112,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - the api checks what each role may do on every request. a test calls every endpoint as a stranger, a reader and an analyst
 - passwords are kept as scrypt hashes, session tokens and links as sha256, and second factors encrypted
 - wrong passwords are counted for the place they come from and never for the account alone, so a stranger cannot lock a colleague out
+- somebody with a stolen password can guess at ten codes in six hours, which is about a 4% chance in a year
 - the report token is compared in constant time, before any of the report is read
 - every query is parameterized and every input is checked, so bad input gets a clear message
 - standard security headers, a fixed list of allowed origins, and localhost only unless told otherwise

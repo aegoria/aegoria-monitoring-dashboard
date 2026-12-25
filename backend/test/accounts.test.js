@@ -41,20 +41,34 @@ const join = async (username, role, password = GOOD) => {
   return { id: body.account.id, token: session.body.token, device: session.body.device };
 };
 
+// what happens some minutes from now
+const later = async (minutes, work) => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + minutes * 60 * 1000 + 1000 });
+  try {
+    return await work();
+  } finally {
+    mock.timers.reset();
+  }
+};
+
 const recorded = async (area) =>
   (await db.query("SELECT who, address, what FROM record_entries WHERE area = $1 ORDER BY id DESC LIMIT 5", [area])).rows;
 
 // has to be the first one: it needs an hour without failures before it
 test("a flood of failures is counted, not listed", async () => {
   const { recordFailure } = await import("../src/services/recordService.js");
+  await withSecondFactor(await join("sara", "analyst"));
   const entries = async () => (await db.query("SELECT COUNT(*)::int AS n FROM record_entries")).rows[0].n;
   const before = await entries();
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     for (let i = 0; i < 230; i += 1) await recordFailure({ address: "203.0.113.66" }, "failed to sign in as admin");
     assert.equal(await entries(), before + 200);
+    // it hides nobody who has the right password
+    await signIn("sara", GOOD, { code: "000000" }, FOREIGN);
+    assert.equal((await recorded("sign in"))[0].what, "had the right password for sara but a wrong code");
     mock.timers.tick(60 * 60 * 1000);
-    while ((await entries()) === before + 200);
+    while ((await entries()) === before + 201);
     assert.equal((await recorded("sign in"))[0].what, "30 more failed attempts within an hour, too many to list one by one");
   } finally {
     mock.timers.reset();
@@ -308,12 +322,7 @@ test("after a quarter of an hour the count starts again", async () => {
   await join("sara", "analyst");
   for (let i = 0; i < 6; i += 1) await signIn("sara", "a wrong guess");
   assert.equal((await signIn("sara", GOOD)).status, 429);
-  mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 60 * 1000 + 1000 });
-  try {
-    assert.equal((await signIn("sara", GOOD)).status, 200);
-  } finally {
-    mock.timers.reset();
-  }
+  assert.equal((await later(15, () => signIn("sara", GOOD))).status, 200);
 });
 
 test("one place cannot go through all the names", async () => {
@@ -362,6 +371,7 @@ const withSecondFactor = async (person) => {
   const { body } = await call("/auth/second-factor", { method: "POST", as: person.token, body: { password: GOOD } });
   const confirmed = await call("/auth/second-factor/confirm", { method: "POST", as: person.token, body: { code: codeOf(body.secret) } });
   assert.equal(confirmed.status, 200);
+  person.device = confirmed.body.device;
   return body.secret;
 };
 
@@ -405,12 +415,95 @@ test("codes cannot be guessed, and the browser she knows still gets in", async (
   const sara = await join("sara", "analyst");
   const secret = await withSecondFactor(sara);
   // somebody who has her password, from many places at once
-  const guesses = Array.from({ length: 15 }, (_, i) => signIn("sara", GOOD, { code: "000000" }, { "X-Forwarded-For": `198.51.100.${i}` }));
-  const answers = (await Promise.all(guesses)).map((a) => a.status);
-  assert.equal(answers.filter((s) => s === 401).length, 10);
-  assert.equal(answers.filter((s) => s === 429).length, 5);
+  const guess = (i) => signIn("sara", GOOD, { code: "000000" }, { "X-Forwarded-For": `198.51.100.${i}` });
+  const answers = await Promise.all(Array.from({ length: 15 }, (_, i) => guess(i)));
+  const refused = answers.filter((a) => a.status === 429);
+  assert.equal(answers.filter((a) => a.status === 401).length, 10);
+  assert.equal(refused.length, 5);
+  assert.match(refused[0].body.error, /try again in 6 hours/);
   assert.equal((await signIn("sara", GOOD, { code: codeOf(secret, 1), device: sara.device })).status, 200);
   assert.match((await recorded("sign in"))[1].what, /had the right password for sara but a wrong code/);
+
+  // ten in a quarter of an hour would be a thousand a day
+  assert.equal((await later(16, () => guess(20))).status, 429);
+  assert.equal((await later(6 * 60, () => guess(21))).status, 401);
+});
+
+test("browsers from before the second factor have to earn it again", async () => {
+  const sara = await join("sara", "analyst");
+  // somebody who has the password can sign in as often as they like while that is enough, and be known each time
+  const from = (i) => ({ "X-Forwarded-For": `198.51.100.${i}` });
+  const collected = await Promise.all([1, 2, 3, 4].map((i) => signIn("sara", GOOD, {}, from(i))));
+  const secret = await withSecondFactor(sara);
+  const guesses = collected.flatMap(({ body: { device } }, i) => [1, 2, 3, 4].map(() => signIn("sara", GOOD, { code: "000000", device }, from(i))));
+  const answers = (await Promise.all(guesses)).map((a) => a.status);
+  assert.equal(answers.filter((s) => s === 401).length, 10);
+  assert.equal(answers.filter((s) => s === 429).length, 6);
+  // the one it was turned on with has done that
+  assert.equal((await signIn("sara", GOOD, { code: codeOf(secret, 1), device: sara.device })).status, 200);
+});
+
+test("a right password without a right code is told to its owner and to admins", async () => {
+  const [sara, lee, as] = [await join("sara", "analyst"), await join("lee", "analyst"), await admin()];
+  const secret = await withSecondFactor(sara);
+  const told = async (token) => (await call("/auth/stopped", { as: token })).body.map((s) => [s.username, s.address, s.wrong_codes]);
+  const kept = async () => (await db.query("SELECT COUNT(*)::int AS n FROM stopped_sign_ins")).rows[0].n;
+  const wrong = (headers) => signIn("sara", GOOD, { code: "000000" }, headers);
+
+  // a typo is not worth a word
+  await wrong();
+  assert.deepEqual(await told(as), []);
+  assert.equal((await signIn("sara", GOOD, { code: codeOf(secret, 1) })).status, 200);
+  assert.equal(await kept(), 0);
+
+  for (let i = 0; i < 3; i += 1) await wrong(FOREIGN);
+  assert.deepEqual(await told(sara.token), [["sara", "203.0.113.66", 3]]);
+  assert.deepEqual(await told(as), [["sara", "203.0.113.66", 3]]);
+  assert.deepEqual(await told(lee.token), []);
+  // sara signing in there herself does not wipe it away, it could be somebody at the next desk
+  assert.equal((await later(16, () => signIn("sara", GOOD, { code: codeOf(secret) }, FOREIGN))).status, 200);
+  assert.equal((await told(as)).length, 1);
+
+  const claim = (token) => call("/auth/stopped/203.0.113.66", { method: "DELETE", as: token });
+  assert.equal((await claim(lee.token)).status, 404);
+  assert.equal((await claim(as)).status, 404);
+  assert.equal((await claim(sara.token)).status, 200);
+  assert.deepEqual(await told(as), []);
+  assert.match((await recorded("sign in"))[0].what, /^said it was them .* at 203\.0\.113\.66$/);
+
+  // most people with a stolen password give up when they are asked for a code. sara gets ten minutes to find her phone
+  assert.equal((await signIn("sara", GOOD, {}, FOREIGN)).body.needs, "code");
+  assert.deepEqual(await told(as), []);
+  await db.query("UPDATE stopped_sign_ins SET first_at = first_at - interval '10 minutes'");
+  assert.deepEqual(await told(as), [["sara", "203.0.113.66", 0]]);
+  assert.equal((await signIn("sara", GOOD, { device: sara.device })).body.needs, "code");
+  assert.equal(await kept(), 1); // her own browser is no surprise
+
+  for (let i = 0; i < 25; i += 1) await signIn("sara", GOOD, {}, { "X-Forwarded-For": `198.51.100.${i}` });
+  assert.equal(await kept(), 20);
+});
+
+test("a new password settles it", async () => {
+  const sara = await join("sara", "analyst");
+  const secret = await withSecondFactor(sara);
+  const as = await admin();
+  for (let i = 0; i < 11; i += 1) await signIn("sara", GOOD, { code: "000000" }, { "X-Forwarded-For": `198.51.100.${i % 5}` });
+  assert.equal((await signIn("sara", GOOD, { code: codeOf(secret, 1) })).status, 429); // from a new browser she has to wait too
+
+  const { body } = await call(`/accounts/${sara.id}/link`, { method: "POST", as });
+  const fresh = "another long sentence";
+  await call("/auth/link", { method: "POST", body: { token: body.link.token, password: fresh } });
+  assert.deepEqual((await call("/auth/stopped", { as })).body, []);
+  const back = await signIn("sara", fresh, { code: codeOf(secret, 1) });
+  assert.equal(back.status, 200);
+
+  await signIn("sara", fresh, {}, FOREIGN);
+  const changed = await call("/auth/password", { method: "POST", as: back.body.token, body: { current: fresh, password: GOOD } });
+  assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM stopped_sign_ins")).rows[0].n, 0);
+  // the browser it was changed in stays a known one, the ones from before do not
+  for (let i = 0; i < 5; i += 1) await signIn("sara", "a wrong guess");
+  assert.equal((await signIn("sara", GOOD, { device: back.body.device })).status, 429);
+  assert.equal((await signIn("sara", GOOD, { device: changed.body.device })).body.needs, "code");
 });
 
 test("an admin helps somebody who lost their phone", async () => {

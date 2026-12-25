@@ -3,9 +3,9 @@ import crypto from "node:crypto";
 import config from "../config.js";
 import db from "../db/db.js";
 import { record } from "../db/record.js";
-import { codes } from "../lib/attempts.js";
+import { confirmations } from "../lib/attempts.js";
 import { conflict, HttpError, tooMany } from "../lib/http.js";
-import { decrypt, encrypt, hashToken } from "../lib/secrets.js";
+import { decrypt, encrypt, hashToken, newDevice } from "../lib/secrets.js";
 import { base32, newRecoveryCodes, plainRecoveryCode, stepOf } from "../lib/totp.js";
 import { confirmOwner, lockAccount } from "./accountService.js";
 
@@ -26,16 +26,17 @@ export const startSecondFactor = async (user, password) => {
   };
 };
 
-// it is on only after a first code, so an app that was set up wrong locks nobody out
+// it is on only after a first code, so an app that was set up wrong locks nobody out. the browser this is done in
+// stays a known one
 export const confirmSecondFactor = (user, code) =>
   db.transaction(async (client) => {
     const account = await lockAccount(client, user.id);
     if (account.totp_on || !account.totp_secret) throw conflict("start setting up the second factor first");
-    const wait = codes.take(user.id);
+    const wait = confirmations.take(user.id);
     if (wait) throw tooMany("wrong codes", wait);
     const step = isAppCode(code) ? stepOf(decrypt(account.totp_secret), code) : undefined;
     if (step === undefined) throw new HttpError(403, "that code does not fit. is the clock of your phone right?");
-    codes.forget(user.id);
+    confirmations.forget(user.id);
 
     const recovery = newRecoveryCodes();
     await client.query("UPDATE accounts SET totp_on = TRUE, totp_step = $2 WHERE id = $1", [user.id, step]);
@@ -45,7 +46,7 @@ export const confirmSecondFactor = (user, code) =>
       recovery.map((c) => hashToken(plainRecoveryCode(c)))
     ]);
     await record(client, user, "accounts", "turned on their second factor");
-    return recovery;
+    return { recovery_codes: recovery, device: newDevice({ ...account, totp_on: true }) };
   });
 
 const remove = async (client, id) => {
@@ -55,9 +56,11 @@ const remove = async (client, id) => {
 
 export const stopSecondFactor = async (user, password) => {
   await confirmOwner(user, password);
-  await db.transaction(async (client) => {
+  return db.transaction(async (client) => {
+    const account = await lockAccount(client, user.id);
     await remove(client, user.id);
     await record(client, user, "accounts", "turned off their second factor");
+    return { device: newDevice({ ...account, totp_on: false }) };
   });
 };
 

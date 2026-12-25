@@ -119,7 +119,8 @@ code: `backend/src/services/investigationService.js` and `frontend/src/component
 | accounts | everybody has their own, as reader, analyst or admin. the api checks the role on every request, the console only leaves out buttons that would fail |
 | passwords | chosen by their owner behind a link that works once, and kept as scrypt hashes. an admin never sees one |
 | guessing | 5 wrong passwords for one account and 20 in all from one place, then it waits up to 15 minutes. never counted for the account alone, so a stranger cannot lock a colleague out |
-| second factor | codes from an authenticator app, and eight recovery codes for when the phone is gone |
+| second factor | codes from an authenticator app, and eight recovery codes for when the phone is gone. ten wrong codes within six hours, then it waits |
+| a stolen password | a right password without a right code is shown to the owner, who can say "that was me", and to every admin |
 | sessions | looked up on every request, so ending one or disabling somebody counts at once |
 | the record | who did what. the database refuses to change or delete an entry, and each is sealed together with the one before it |
 | reports in | a separate token, checked before anything is read |

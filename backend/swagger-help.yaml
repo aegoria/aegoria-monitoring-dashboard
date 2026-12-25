@@ -66,7 +66,8 @@ paths:
       summary: sign in
       description: >
         wrong passwords are counted for the address they come from, 5 for one account and 20 in all within
-        15 minutes. a browser that sends the device token of an earlier sign in is counted on its own.
+        15 minutes. a browser that sends the device token of an earlier sign in is counted on its own. of the
+        codes after a right password, 10 may be wrong within six hours, wherever they come from.
       security: []
       requestBody:
         required: true
@@ -163,7 +164,7 @@ paths:
                 current: { type: string, format: password }
                 password: { type: string, format: password, minLength: 12, maxLength: 200 }
       responses:
-        "200": { description: changed }
+        "200": { $ref: "#/components/responses/device" }
         "400": { $ref: "#/components/responses/bad_request" }
         "403": { description: current is wrong }
         "409": { description: "the account from the server's settings, its password is changed there" }
@@ -214,7 +215,7 @@ paths:
           application/json:
             schema: { type: object, required: [code], properties: { code: { type: string, example: "081804" } } }
       responses:
-        "200": { description: "recovery_codes, eight of them, only shown now" }
+        "200": { description: "recovery_codes, eight of them, only shown now, and a new device" }
         "403": { description: the code does not fit }
 
   /auth/second-factor/remove:
@@ -223,8 +224,33 @@ paths:
       summary: turn it off
       requestBody: { $ref: "#/components/requestBodies/own_password" }
       responses:
-        "200": { description: it is off }
+        "200": { $ref: "#/components/responses/device" }
         "403": { description: wrong password }
+
+  /auth/stopped:
+    get:
+      tags: [auth]
+      summary: sign ins that had the right password but no right code
+      description: >
+        your own, and for an admin everybody's. somebody who was asked for a code or mistyped one has ten minutes to get
+        in before it shows up here. a new password empties the list.
+      responses:
+        "200":
+          description: one entry per account and address, the latest first
+          content:
+            application/json:
+              example:
+                - { account_id: 2, username: ben, name: ben ortiz, address: 198.51.100.7, wrong_codes: 3, last_at: "2026-12-01T09:00:00.000Z" }
+
+  /auth/stopped/{address}:
+    delete:
+      tags: [auth]
+      summary: say that it was you. only for your own account
+      parameters:
+        - { name: address, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: it is off the list and in the record }
+        "404": { $ref: "#/components/responses/not_found" }
 
   /accounts:
     get:
@@ -965,6 +991,11 @@ components:
           schema: { type: object, required: [password], properties: { password: { type: string, format: password } } }
 
   responses:
+    device:
+      description: the browser you do this in stays a known one with this, the others do not
+      content:
+        application/json:
+          schema: { type: object, properties: { device: { type: string } } }
     account_with_link:
       description: the account, and the token for a link. it is shown once and works once
       content:
