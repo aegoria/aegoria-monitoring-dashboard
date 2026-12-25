@@ -20,7 +20,8 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: postgres
+          # a word of its own, the tests look for it in everything the api answers
+          POSTGRES_PASSWORD: only-in-the-tests
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
@@ -35,6 +36,8 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+        env:
+          DB_PASSWORD: only-in-the-tests
   console:
     runs-on: ubuntu-latest
     steps:
