@@ -5,12 +5,13 @@ import { KillChain, Lanes } from "../components/incident";
 import { Investigation } from "../components/investigation";
 import { Empty, ErrorLine, Loading, PageHead, Reasons, Section, Severity, Status } from "../components/ui";
 import { api, requestText } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { downloadFile, fmtDateTime, VERDICT_NAMES, fmtNumber, fmtRelative, fmtScore, fmtSpan } from "../lib/format";
 import type { Finding, IncidentDetail as Incident, IncidentEvent, IncidentStatus } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 import NotFound from "./NotFound";
 
-const ACTIONS: Record<IncidentStatus, { to: IncidentStatus; label: string; primary?: boolean }[]> = {
+const ACTIONS: Record<IncidentStatus, { to: IncidentStatus; label: string }[]> = {
   open: [{ to: "dismissed", label: "dismiss" }, { to: "resolved", label: "resolve" }],
   // an investigation is closed with a verdict, in its own panel
   investigating: [],
@@ -59,6 +60,7 @@ function Evidence({ finding, events, agrees, open, onToggle }: {
 }
 
 function Work({ incident, onChanged }: { incident: Incident; onChanged: (i: Incident) => void }) {
+  const { can } = useAuth();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,11 +88,13 @@ function Work({ incident, onChanged }: { incident: Incident; onChanged: (i: Inci
           </li>
         ))}
       </ol>
-      <form onSubmit={submit}>
-        <textarea className="input" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
-          placeholder="what did you find or do?" aria-label="note" />
-        <button className="btn" type="submit" disabled={busy || !text.trim()}>add note</button>
-      </form>
+      {can("analyst") && (
+        <form onSubmit={submit}>
+          <textarea className="input" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="what did you find or do?" aria-label="note" />
+          <button className="btn" type="submit" disabled={busy || !text.trim()}>add note</button>
+        </form>
+      )}
       {error && <ErrorLine message={error} />}
     </>
   );
@@ -98,6 +102,7 @@ function Work({ incident, onChanged }: { incident: Incident; onChanged: (i: Inci
 
 export default function IncidentDetail() {
   const { id = "" } = useParams();
+  const { can } = useAuth();
   const valid = /^\d+$/.test(id);
   const query = useQuery<Incident>(valid ? `/incidents/${id}` : null);
   const [open, setOpen] = useState<string | null>(null);
@@ -153,10 +158,12 @@ export default function IncidentDetail() {
           {i.verdict && ` / ${VERDICT_NAMES[i.verdict]}`}{i.assignee && ` / ${i.assignee}`}</> : "loading"}
         actions={i && <>
           <button className="btn" onClick={report}>report</button>
-          {ACTIONS[i.status].map((a) => (
-            <button key={a.to} className={a.primary ? "btn primary" : "btn"} disabled={busy} onClick={() => setStatus(a.to)}>{a.label}</button>
-          ))}
-          {i.status === "open" && <button className="btn primary" disabled={busy} onClick={investigate}>investigate</button>}
+          {can("analyst") && <>
+            {ACTIONS[i.status].map((a) => (
+              <button key={a.to} className="btn" disabled={busy} onClick={() => setStatus(a.to)}>{a.label}</button>
+            ))}
+            {i.status === "open" && <button className="btn primary" disabled={busy} onClick={investigate}>investigate</button>}
+          </>}
         </>}
       />
       {error && <ErrorLine message={error} />}

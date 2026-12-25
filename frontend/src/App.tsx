@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 
 import Shell from "./components/Shell";
 import { AuthProvider, useAuth } from "./lib/auth";
+import Account from "./pages/Account";
 import AddressDetail from "./pages/AddressDetail";
 import Addresses from "./pages/Addresses";
 import Alerts from "./pages/Alerts";
@@ -23,7 +24,9 @@ import ReportDetail from "./pages/ReportDetail";
 import Reports from "./pages/Reports";
 import System from "./pages/System";
 import NotFound from "./pages/NotFound";
+import Team from "./pages/Team";
 import Technique from "./pages/Technique";
+import Welcome from "./pages/Welcome";
 
 // nothing behind the shell renders until the server has confirmed the session
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -34,12 +37,18 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return children;
 }
 
+// other people's accounts do not exist for whoever may not see them
+function RequireAdmin({ children }: { children: ReactNode }) {
+  return useAuth().can("admin") ? children : <NotFound />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/welcome" element={<Welcome />} />
           <Route
             element={
               <RequireAuth>
@@ -66,6 +75,8 @@ export default function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="reports/:id" element={<ReportDetail />} />
             <Route path="system" element={<System />} />
+            <Route path="team" element={<RequireAdmin><Team /></RequireAdmin>} />
+            <Route path="account" element={<Account />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

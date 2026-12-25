@@ -8,13 +8,9 @@ import { fmtDateTime, fmtNumber, fmtScore } from "../lib/format";
 import type { ImportRow, SystemState } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
 
-interface Me {
-  user: { username: string; name: string; role: string };
-  expires_at: string;
-}
-
-// logs from other machines, and the button that takes them out again. asks once before it does
+// logs from other machines, and for admins the button that takes them out again. asks once before it does
 function Imports() {
+  const { can } = useAuth();
   const list = useQuery<ImportRow[]>("/imports");
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +56,7 @@ function Imports() {
                         <button className="btn" disabled={busy} onClick={() => setAsking(null)}>keep</button>{" "}
                         <button className="btn primary" disabled={busy} onClick={() => remove(r.source)}>remove</button>
                       </>
-                    ) : (
+                    ) : can("admin") && (
                       <button className="btn" onClick={() => setAsking(r.source)}>remove</button>
                     )}
                   </td>
@@ -90,9 +86,7 @@ const HEALTH: Record<string, string> = {
 };
 
 export default function System() {
-  const { signOut } = useAuth();
   const system = useQuery<SystemState>("/system");
-  const me = useQuery<Me>("/auth/me");
   const { reload } = system;
   const s = system.data;
   const model = s?.ai.model;
@@ -111,7 +105,7 @@ export default function System() {
 
   return (
     <div className="page">
-      <PageHead title="system" meta="services, model and session" actions={<button className="btn" onClick={reload}>check again</button>} />
+      <PageHead title="system" meta="services, the model and where data comes from" actions={<button className="btn" onClick={reload}>check again</button>} />
       {system.error && <ErrorLine message={system.error} onRetry={reload} />}
 
       <div className="table-wrap">
@@ -129,7 +123,7 @@ export default function System() {
                 </td>
                 <td className="mono">{v.version ?? "-"}</td>
                 <td className="mono num">{v.ms === null || v.ms === undefined ? "-" : `${v.ms} ms`}</td>
-                <td className="muted">{v.refused ? <span className="hot">does not let the dashboard in: {v.refused}</span> : v.note}</td>
+                <td className="muted" style={{ minWidth: 220 }}>{v.refused ? <span className="hot">does not let the dashboard in: {v.refused}</span> : v.note}</td>
               </tr>
             ))}
           </tbody>
@@ -178,16 +172,11 @@ export default function System() {
           )}
         </Section>
 
-        <Section title="session" className="span-5">
-          <dl className="kv">
-            <dt>signed in as</dt>
-            <dd>{me.data ? `${me.data.user.name} (${me.data.user.username})` : "-"}</dd>
-            <dt>role</dt>
-            <dd>{me.data?.user.role ?? "-"}</dd>
-            <dt>session ends</dt>
-            <dd className="mono">{me.data ? `${fmtDateTime(me.data.expires_at)} utc` : "-"}</dd>
-          </dl>
-          <button className="btn" style={{ marginTop: 24 }} onClick={signOut}>sign out</button>
+        <Section title="getting data in" className="span-5">
+          <p className="muted" style={{ marginTop: 0 }}>from the ai-model folder, once with sample logs or continuously with real ones:</p>
+          <code className="block">{"python run_aegoria_demo.py --demo\npython run_aegoria_demo.py --watch"}</code>
+          <p className="muted">from the aegoria folder, the logs of a real server under attack:</p>
+          <code className="block">./aegoria import secrepo</code>
         </Section>
       </div>
 
@@ -208,11 +197,6 @@ export default function System() {
             </tbody>
           </table>
         </div>
-      </Section>
-
-      <Section title="getting data in" className="section">
-        <p className="muted" style={{ marginTop: 0 }}>from the ai-model folder, once with sample logs or continuously with real ones:</p>
-        <code className="block">{"python run_aegoria_demo.py --demo\npython run_aegoria_demo.py --watch\n./aegoria import secrepo      # from the aegoria folder: a real server under attack"}</code>
       </Section>
     </div>
   );

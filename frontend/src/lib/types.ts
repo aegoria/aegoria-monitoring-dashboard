@@ -12,10 +12,56 @@ export interface Page<T> {
 
 export type Details = Record<string, string | number | boolean | null> | null;
 
+export type Role = "reader" | "analyst" | "admin";
+
 export interface User {
+  id: number;
   username: string;
   name: string;
-  role: string;
+  role: Role;
+  from_environment: boolean;
+  second_factor: boolean;
+}
+
+// somebody who may sign in, as an admin sees them
+export interface Account extends User {
+  disabled: boolean;
+  has_password: boolean;
+  link_expires: string | null;
+  last_login: string | null;
+  sessions: number;
+}
+
+// opens the page where the owner of an account chooses a password. shown once
+export interface AccountLink {
+  token: string;
+  expires_at: string;
+}
+
+export interface SignedIn {
+  id: number;
+  address: string | null;
+  agent: string | null;
+  created_at: string;
+  last_seen: string;
+  expires_at: string;
+  current?: boolean;
+}
+
+export interface RecordEntry {
+  id: number;
+  at: string;
+  who: string | null;
+  address: string | null;
+  area: string;
+  what: string;
+}
+
+export interface RecordCheck {
+  entries: number;
+  broken_at: number | null;
+  noted_at: number | null;
+  seal: string | null;
 }
 
 export interface LogEntry {

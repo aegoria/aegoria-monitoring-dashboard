@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { DetailList, Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Reasons, Segmented, Severity, Status } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { csvEscape, downloadFile, fmtDateTime, fmtScore } from "../lib/format";
 import type { Alert, AlertPage, AlertStatus } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
@@ -12,6 +13,7 @@ const SOURCES = { ENGINE: "rust engine", RULE: "ai service rule", MODEL: "the mo
 type StatusFilter = AlertStatus | "all";
 
 function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () => void; onChanged: (a: Alert) => void }) {
+  const { can } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +34,7 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
       onClose={onClose}
       label={<>alert #{alert.id} / <Severity level={alert.severity} /></>}
       title={alert.title ?? "alert"}
-      footer={
+      footer={can("analyst") && (
         <>
           {alert.status !== "acknowledged" && alert.status !== "resolved" && (
             <button className="btn" disabled={busy} onClick={() => setStatus("acknowledged")}>acknowledge</button>
@@ -43,7 +45,7 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
             <button className="btn" disabled={busy} onClick={() => setStatus("open")}>reopen</button>
           )}
         </>
-      }
+      )}
     >
       <dl className="kv" style={{ marginBottom: 28 }}>
         <dt>status</dt>

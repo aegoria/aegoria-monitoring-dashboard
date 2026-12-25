@@ -23,6 +23,7 @@ const NAV = [
   { to: "/reports", label: "reports" },
   { to: "/system", label: "system" }
 ] as const satisfies readonly { to: string; label: string; count?: keyof Summary }[];
+const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }] as const;
 
 type Health = "up" | "down" | "checking";
 
@@ -47,7 +48,8 @@ function useHealth() {
 }
 
 export default function Shell() {
-  const { user, signOut } = useAuth();
+  const { user, can, signOut } = useAuth();
+  const pages = can("admin") ? ADMIN_NAV : NAV;
   const location = useLocation();
   const health = useHealth();
   const summary = useQuery<Summary>("/dashboard/summary");
@@ -87,7 +89,7 @@ export default function Shell() {
         </button>
 
         <nav className="nav" aria-label="primary">
-          {NAV.map((item, i) => (
+          {pages.map((item, i) => (
             <NavLink key={item.to} to={item.to} end={item.to === "/"}>
               <span className="idx">{String(i + 1).padStart(2, "0")}</span>
               <span>{item.label}</span>
@@ -96,6 +98,7 @@ export default function Shell() {
               )}
             </NavLink>
           ))}
+          <NavLink to="/account" className="small-only">account</NavLink>
         </nav>
 
         <div className="rail-foot">
@@ -111,12 +114,9 @@ export default function Shell() {
             <span className={`dot ${health.db}`} />
             <span className="label">database {health.db}</span>
           </div>
-          <div>
-            <div style={{ fontSize: 13 }}>{user?.name}</div>
-            <button className="label" onClick={signOut}
-              style={{ background: "none", border: 0, padding: 0, marginTop: 6, cursor: "pointer" }}>
-              sign out
-            </button>
+          <div className="signed-in">
+            <NavLink to="/account" className="who" title="your account">{user?.name}</NavLink>
+            <button className="label" onClick={signOut}>sign out</button>
           </div>
         </div>
       </aside>
@@ -126,7 +126,7 @@ export default function Shell() {
         <Boundary key={location.pathname}><Outlet /></Boundary>
       </main>
 
-      {searching && <Palette pages={NAV} onClose={() => setSearching(false)} />}
+      {searching && <Palette pages={[...pages, { to: "/account", label: "your account" }]} onClose={() => setSearching(false)} />}
     </div>
   );
 }

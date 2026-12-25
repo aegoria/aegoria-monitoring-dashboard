@@ -157,7 +157,7 @@ export function Segmented<T extends string>({
   return (
     <div className="segmented" role="group" aria-label={label}>
       {options.map((opt) => (
-        <button key={opt.value} aria-pressed={opt.value === value} onClick={() => onChange(opt.value)}>
+        <button type="button" key={opt.value} aria-pressed={opt.value === value} onClick={() => onChange(opt.value)}>
           {opt.label}
           {opt.count !== undefined && <span className="n">{opt.count}</span>}
         </button>
@@ -181,9 +181,11 @@ export function Drawer({
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
-  // escape closes, focus moves into the panel on open
+  // focus moves into the panel when it opens, unless a field in it has it already. escape closes
   useEffect(() => {
-    ref.current?.focus();
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

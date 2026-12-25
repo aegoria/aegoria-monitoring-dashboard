@@ -84,6 +84,16 @@ export const downloadFile = (name: string, content: string, type: string) => {
   URL.revokeObjectURL(url);
 };
 
+// "firefox on windows", from what a browser says about itself. enough to recognize one's own
+export const browserName = (agent: string | null) => {
+  if (!agent) return "unknown program";
+  const find = (names: [RegExp, string][]) => names.find(([known]) => known.test(agent))?.[1];
+  // the order matters, most of them also claim to be chrome or safari
+  const browser = find([[/Edg/, "edge"], [/OPR/, "opera"], [/Firefox|FxiOS/, "firefox"], [/Chrome|CriOS/, "chrome"], [/Safari/, "safari"]]);
+  const system = find([[/Windows/, "windows"], [/Android/, "android"], [/iPhone|iPad/, "ios"], [/Mac OS X/, "macos"], [/CrOS/, "chromeos"], [/Linux/, "linux"]]);
+  return browser ? `${browser}${system ? ` on ${system}` : ""}` : agent.slice(0, 60);
+};
+
 // att&ck 20 split defense evasion. what aegoria filed under it was nearly always the impairing kind
 export const stage = (tactic: string) => (tactic === "defense evasion" ? "defense impairment" : tactic);
 
@@ -100,6 +110,13 @@ export const VERDICT_NAMES: Record<"attack" | "false_alarm" | "expected" | "uncl
   false_alarm: "false alarm",
   expected: "expected activity",
   unclear: "not clear yet"
+};
+
+// what the role of an account allows
+export const ROLE_HELP = {
+  reader: "sees everything, changes nothing",
+  analyst: "works on incidents and alerts",
+  admin: "does everything an analyst does, and takes care of accounts and imports"
 };
 
 // "1 report", "3 reports". many is for words that do not just take an s

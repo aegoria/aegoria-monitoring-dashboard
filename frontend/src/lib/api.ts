@@ -2,12 +2,16 @@
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
 const TOKEN_KEY = "aegoria.session";
+const DEVICES_KEY = "aegoria.devices";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  // what is missing to sign in, when that is all that is wrong
+  needs?: "code";
+  constructor(status: number, message: string, needs?: "code") {
     super(message);
     this.status = status;
+    this.needs = needs;
   }
 }
 
@@ -16,6 +20,21 @@ export const session = {
   get: () => sessionStorage.getItem(TOKEN_KEY),
   set: (token: string) => sessionStorage.setItem(TOKEN_KEY, token),
   clear: () => sessionStorage.removeItem(TOKEN_KEY)
+};
+
+// by this the api recognizes a browser that signed in to an account before, so that wrong guesses of somebody
+// else do not count against its owner. it opens nothing by itself
+const readDevices = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(DEVICES_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+export const devices = {
+  get: (username: string): string | undefined => readDevices()[username.toLowerCase()],
+  set: (username: string, device: string) =>
+    localStorage.setItem(DEVICES_KEY, JSON.stringify({ ...readDevices(), [username.toLowerCase()]: device }))
 };
 
 let onUnauthorized: () => void = () => {};
@@ -53,7 +72,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (!response.ok) {
     if (response.status === 401 && token) onUnauthorized();
     const message = (body && typeof body.error === "string" && body.error) || `request failed (${response.status})`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, body?.needs);
   }
   return body as T;
 }

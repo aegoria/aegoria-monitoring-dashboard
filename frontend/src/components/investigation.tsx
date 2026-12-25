@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { fmtDateTime, fmtNumber, fmtRelative, VERDICT_NAMES } from "../lib/format";
 import type { IncidentDetail, Investigation as Data, Verdict } from "../lib/types";
 import { useQuery } from "../lib/useQuery";
@@ -148,6 +149,7 @@ function Leads({ d }: { d: Data }) {
 }
 
 function Checklist({ d, id, onChange }: { d: Data; id: number; onChange: (d: Data) => void }) {
+  const { can } = useAuth();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const run = async (work: () => Promise<Data>) => {
@@ -169,7 +171,7 @@ function Checklist({ d, id, onChange }: { d: Data; id: number; onChange: (d: Dat
       <ol className="steps">
         {d.steps.map((s) => (
           <li key={s.id}>
-            <button className="tick" role="checkbox" aria-checked={Boolean(s.done_at)} aria-label={s.title}
+            <button className="tick" role="checkbox" aria-checked={Boolean(s.done_at)} aria-label={s.title} disabled={!can("analyst")}
               onClick={() => void run(() => api.patch<Data>(`/incidents/${id}/steps/${s.id}`, { done: !s.done_at }))}>
               {s.done_at ? "x" : ""}
             </button>
@@ -182,10 +184,12 @@ function Checklist({ d, id, onChange }: { d: Data; id: number; onChange: (d: Dat
           </li>
         ))}
       </ol>
-      <form onSubmit={add} className="inline-form">
-        <input className="input" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="add a step" aria-label="new step" />
-        <button className="btn" type="submit" disabled={!text.trim()}>add</button>
-      </form>
+      {can("analyst") && (
+        <form onSubmit={add} className="inline-form">
+          <input className="input" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="add a step" aria-label="new step" />
+          <button className="btn" type="submit" disabled={!text.trim()}>add</button>
+        </form>
+      )}
       {error && <ErrorLine message={error} />}
     </Section>
   );
@@ -232,6 +236,7 @@ function Decide({ d, id, onDecided }: { d: Data; id: number; onDecided: (i: Inci
 }
 
 export function Investigation({ incident, onDecided }: { incident: IncidentDetail; onDecided: (i: IncidentDetail) => void }) {
+  const { can } = useAuth();
   const query = useQuery<Data>(`/incidents/${incident.id}/investigation`);
   const d = query.data;
   const active = incident.status === "investigating";
@@ -260,11 +265,13 @@ export function Investigation({ incident, onDecided }: { incident: IncidentDetai
         <div className="grid section">
           <div className="span-7"><Checklist d={d} id={incident.id} onChange={query.setData} /></div>
           <div className="span-5">
-            {active ? <Decide d={d} id={incident.id} onDecided={onDecided} /> : (
+            {active && can("analyst") && <Decide d={d} id={incident.id} onDecided={onDecided} />}
+            {active && !can("analyst") && <Section title="not decided yet"><p className="muted">an analyst closes it with a verdict.</p></Section>}
+            {!active && (
               <Section title="decided">
                 <p className="prose" style={{ marginTop: 0 }}>
                   {incident.verdict ? VERDICT_NAMES[incident.verdict] : `closed without a verdict (${incident.status})`}.
-                  reopen it to change that.
+                  {can("analyst") && " reopen it to change that."}
                 </p>
               </Section>
             )}
