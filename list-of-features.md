@@ -47,7 +47,8 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 
 - every single finding, plus events only the ai model objected to, with its reasons
 - filter by status and severity, and search
-- acknowledge or resolve them, open one in a side panel, or export the list as csv
+- acknowledge or resolve them, or open one in a side panel
+- export the whole list as csv, with nothing in it that a spreadsheet would run
 
 ### techniques, cases, groups and library
 

@@ -4,7 +4,7 @@ import express from "express";
 import { atLeast, requireAuth } from "./auth.js";
 import config from "./config.js";
 import db from "./db/db.js";
-import { handle } from "./lib/http.js";
+import { badRequest, handle, readJson } from "./lib/http.js";
 import { streamUpdates } from "./lib/live.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { accounts, record } from "./routes/accounts.js";
@@ -39,6 +39,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// no name or address has a zero byte in it, and postgres stops at one
+app.use((req, res, next) => next(req.url.includes("%00") ? badRequest("a zero byte is not text") : undefined));
+
 app.use(
   cors({
     origin: (origin, done) => done(null, !origin || config.corsOrigins.includes(origin)),
@@ -48,7 +51,7 @@ app.use(
 );
 // reads its own body, and only after checking the token, so strangers cannot make the api parse 32mb
 app.use("/reports", reportsRoutes);
-app.use(express.json({ limit: "64kb" }));
+app.use(readJson("64kb"));
 
 app.get("/", (req, res) => res.json({ service: "aegoria-dashboard-api", status: "ok" }));
 app.get(

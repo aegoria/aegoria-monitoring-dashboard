@@ -38,6 +38,8 @@ jobs:
         working-directory: backend
         env:
           DB_PASSWORD: only-in-the-tests
+          # what fails is also named in a note on the commit
+          NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/on-github.js --test-reporter-destination=stdout
   console:
     runs-on: ubuntu-latest
     steps:
@@ -50,6 +52,8 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - run: npm run lint
+        working-directory: frontend
+      - run: npm test
         working-directory: frontend
       - run: npm run build
         working-directory: frontend

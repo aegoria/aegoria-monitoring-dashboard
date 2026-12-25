@@ -161,12 +161,15 @@ passwords are kept as scrypt hashes, and session tokens, links and recovery code
 
 queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
 
+what is in a log was written by strangers too, so it stays text wherever it goes: in the console, in the csv file, where no cell starts a formula, and in the markdown file, where a user name cannot bring its own link or picture.
+
 for people on other machines put https in front of the console. it is served over plain http, and passwords would travel readable.
 
 ## tests
 
 ```bash
-npm test          # the api, against a real postgres
+npm test          # in backend: the api, against a real postgres
+npm test          # in frontend: what ends up in files. needs node 22.18 or newer
 npm run lint
 npm run build
 ```

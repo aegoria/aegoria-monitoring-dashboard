@@ -8,7 +8,8 @@ const MAX_INCIDENTS = 5_000;
 const MAX_FINDINGS = 10_000;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const clip = (value, max) => (value == null ? null : String(value).slice(0, max));
+// a cut can go through the middle of an emoji, and postgres refuses json with half a character
+const clip = (value, max) => (value == null ? null : String(value).slice(0, max).toWellFormed());
 const severityOf = (value) => {
   const s = String(value ?? "").toLowerCase();
   if (s === "warning") return "medium";
@@ -63,7 +64,7 @@ const validate = (body) => {
     ...body,
     risk_score: Math.round(risk),
     risk_level: level,
-    events_processed: Number.isInteger(body.events_processed) && body.events_processed >= 0 ? body.events_processed : timeline.length,
+    events_processed: Number.isInteger(body.events_processed) && body.events_processed >= 0 ? count(body.events_processed) : timeline.length,
     ai_analysis: {
       ...ai,
       ai_threat_score: num(ai.ai_threat_score),

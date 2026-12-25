@@ -3,21 +3,16 @@ import express from "express";
 import { requireAuth, requireIngestToken } from "../auth.js";
 import config from "../config.js";
 import { fetchReportById, fetchReports, ingestReport } from "../services/reportService.js";
-import { handle, notFound, parseId, parsePage } from "../lib/http.js";
+import { handle, notFound, parseId, parsePage, readJson } from "../lib/http.js";
 import { publish } from "../lib/live.js";
 
 const router = express.Router();
-
-// postgres stores neither zero bytes nor broken unicode, and log lines can contain both. one such
-// line must not be able to keep a whole report out of the database
-const storable = (key, value) =>
-  typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value;
 
 // written by the pipeline orchestrator, read by signed in analysts
 router.post(
   "/",
   requireIngestToken,
-  express.json({ limit: config.bodyLimit, reviver: storable }),
+  readJson(config.bodyLimit),
   handle(async (req, res) => {
     const result = await ingestReport(req.body);
     if (result.stored) publish("report", { report_id: result.id });

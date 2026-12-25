@@ -68,11 +68,12 @@ const EVENT_NAMES: Record<string, string> = {
 export const eventName = (value: string | null | undefined) =>
   value ? (EVENT_NAMES[value.toLowerCase()] ?? humanize(value)) : "-";
 
+// a spreadsheet runs whatever starts with one of = + - @, and half of what is in a log was written by strangers.
+// where columns are separated by semicolons, a new cell can also start in the middle of a text
 export const csvEscape = (value: unknown) => {
   const text = value === null || value === undefined ? "" : String(value);
-  // leading formula characters are neutralized so a spreadsheet never evaluates them
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  const safe = text.replace(/(^|[;\t\r\n])(\s*)(?=[=+\-@])/g, "$1$2'");
+  return /[",;\t\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
 export const downloadFile = (name: string, content: string, type: string) => {

@@ -310,46 +310,56 @@ export { VERDICTS };
 
 // the whole incident as a markdown file, to hand over or keep with a ticket
 const when = (t) => (t ? new Date(t).toISOString().replace("T", " ").slice(0, 19) + " utc" : "unknown");
-const line = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+// most of it was written by strangers, into a log. left alone, a user name could bring its own table or a picture
+// that everybody who opens the file asks the stranger's server for. links are spelled so that nobody clicks them
+const text = (s) =>
+  String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>|#~]/g, "\\$&")
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/\bwww\./gi, "www\\.");
+const names = (list, max = 20) =>
+  list.slice(0, max).map(text).join(", ") + (list.length > max ? ` and ${list.length - max} more` : "");
 
 export const writeReport = async (id) => {
   const incident = await fetchIncidentById(id);
   if (!incident) return null;
   const inv = await fetchInvestigation(id);
   const out = [];
-  out.push(`## incident ${incident.id}: ${line(incident.title)}`, "");
+  out.push(`## incident ${incident.id}: ${text(incident.title)}`, "");
   out.push(`| | |`, `| :-- | :-- |`);
   out.push(`| status | ${incident.status}${incident.verdict ? `, ${VERDICT_NAMES[incident.verdict]}` : ""} |`);
   out.push(`| severity | ${incident.severity}, score ${incident.score} of 100 |`);
-  out.push(`| hosts | ${incident.hosts.join(", ") || "none"} |`);
-  out.push(`| from | ${incident.source_ips.slice(0, 20).join(", ") || "local"}${incident.source_ips.length > 20 ? ` and ${incident.source_ips.length - 20} more` : ""} |`);
-  out.push(`| accounts | ${incident.users.slice(0, 20).join(", ") || "none"} |`);
+  out.push(`| hosts | ${names(incident.hosts) || "none"} |`);
+  out.push(`| from | ${names(incident.source_ips) || "local"} |`);
+  out.push(`| accounts | ${names(incident.users) || "none"} |`);
   out.push(`| when | ${when(incident.first_seen)} to ${when(incident.last_seen)}, ${incident.event_count} events |`);
-  out.push(`| investigated by | ${incident.assignee ?? "nobody yet"}${incident.investigation_started ? `, since ${when(incident.investigation_started)}` : ""} |`);
-  out.push(`| how far it got | ${incident.tactics.join(", ")} |`, "");
-  out.push("### what happened", "", line(incident.summary), "");
+  out.push(`| investigated by | ${text(incident.assignee ?? "nobody yet")}${incident.investigation_started ? `, since ${when(incident.investigation_started)}` : ""} |`);
+  out.push(`| how far it got | ${names(incident.tactics)} |`, "");
+  out.push("### what happened", "", text(incident.summary), "");
   out.push("### evidence", "");
   for (const f of incident.findings) {
-    out.push(`- ${when(f.first_seen ?? f.timestamp)}, ${f.severity}: ${line(f.title)}${f.technique ? ` (${f.technique})` : ""}`);
+    out.push(`- ${when(f.first_seen ?? f.timestamp)}, ${f.severity}: ${text(f.title)}${f.technique ? ` (${text(f.technique)})` : ""}`);
   }
-  out.push("", "### what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${inv.suggestion.advice}`, "");
-  for (const r of inv.suggestion.reasons) out.push(`- ${r}`);
+  out.push("", "### what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${text(inv.suggestion.advice)}`, "");
+  for (const r of inv.suggestion.reasons) out.push(`- ${text(r)}`);
   if (inv.got_in.length) {
     out.push("", "logins that worked from these addresses:", "");
-    for (const g of inv.got_in) out.push(`- ${g.username} from ${g.ip} on ${g.host}, ${g.times} times, logged in from there ${g.before} times before`);
+    for (const g of inv.got_in) out.push(`- ${text(g.username)} from ${text(g.ip)} on ${text(g.host)}, ${g.times} times, logged in from there ${g.before} times before`);
   }
   if (inv.afterwards.kinds.length) {
-    out.push("", `in the ${inv.checked.hours_after} hours after: ${inv.afterwards.kinds.map((k) => `${k.events} ${k.kind}`).join(", ")}`);
+    out.push("", `in the ${inv.checked.hours_after} hours after: ${inv.afterwards.kinds.map((k) => `${k.events} ${text(k.kind)}`).join(", ")}`);
   }
   if (inv.leads.length) {
     out.push("", "what real attacks that did the same went on to do:", "");
     for (const l of inv.leads) out.push(`- ${l.id} ${l.name} (${l.stage}), by ${l.by.slice(0, 3).join(", ")}${l.detectable ? "" : ". not visible in these logs"}`);
   }
   out.push("", "### checklist", "");
-  for (const s of inv.steps) out.push(`- [${s.done_at ? "x" : " "}] ${line(s.title)}${s.done_at ? ` (${s.done_by}, ${when(s.done_at)})` : ""}`);
+  for (const s of inv.steps) out.push(`- [${s.done_at ? "x" : " "}] ${text(s.title)}${s.done_at ? ` (${text(s.done_by)}, ${when(s.done_at)})` : ""}`);
   if (inv.steps.length === 0) out.push("not started");
   out.push("", "### history", "");
-  for (const n of incident.notes) out.push(`- ${when(n.created_at)}, ${n.author}, ${n.kind}: ${line(n.body)}`);
+  for (const n of incident.notes) out.push(`- ${when(n.created_at)}, ${text(n.author)}, ${n.kind}: ${text(n.body)}`);
   if (incident.notes.length === 0) out.push("nothing yet");
   out.push("", "---", "", `written by the aegoria dashboard on ${when(new Date())}. att&ck data: © 2026 The MITRE Corporation, reproduced and distributed with its permission.`, "");
   return out.join("\n");

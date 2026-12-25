@@ -127,9 +127,36 @@ test("hostile text in a report cannot break anything", async () => {
   report.findings[0].count = "many";
   report.incidents[0].score = -5;
   report.ai_analysis.alerts.push(null, 7, { alert_id: {}, techniques: "T1", final_score: "x" });
+  report.events_processed = 2 ** 40;
+  // names are cut after 200 characters, here through the middle of the last one
+  report.incidents[0].users = [`${"x".repeat(199)}\u{1f600}`];
   assert.equal((await ingest(report)).status, 201);
   assert.equal((await call("/attack")).status, 200);
   assert.equal((await call("/alerts")).status, 200);
+  assert.equal((await call("/reports")).status, 200);
+});
+
+test("zero bytes in a request are an answer, not an error", async () => {
+  for (const path of ["/alerts?q=a%00b", "/devices/a%00b", "/logs?q=%00"]) assert.equal((await call(path)).status, 400, path);
+  assert.equal((await server.signIn("ad\0min", "wrong")).status, 401);
+  await ingest(sample());
+  assert.equal((await call("/incidents/1/notes", { method: "POST", body: { body: "a\0b" } })).body.notes[0].body, "ab");
+});
+
+test("what a stranger wrote into a log stays text in the file for a ticket", async () => {
+  const report = sample();
+  const [incident] = report.incidents;
+  incident.title = "login of [x](http://203.0.113.9/a) | ![](http://203.0.113.9/b.png)";
+  incident.users = ["a|b", "<img src=//203.0.113.9/c>", "`d`", "www.e.example"];
+  incident.summary = "# one\n\n| two |";
+  await ingest(report);
+  const { id } = (await call("/incidents")).body.items.find((i) => i.title === incident.title);
+  await call(`/incidents/${id}/notes`, { method: "POST", body: { body: "see **this**\n# not a heading" } });
+  const { body: text } = await call(`/incidents/${id}/report`);
+  assert.ok(text.includes(String.raw`login of \[x\](http\://203.0.113.9/a) \| !\[\](http\://203.0.113.9/b.png)`));
+  assert.ok(text.includes(String.raw`| accounts | a\|b, \<img src=//203.0.113.9/c\>, \`d\`, www\.e.example |`));
+  assert.ok(text.includes(String.raw`\# one \| two \|`));
+  assert.ok(text.includes(String.raw`note: see \*\*this\*\* \# not a heading`));
 });
 
 test("bad reports are refused with a reason", async () => {
