@@ -1,5 +1,6 @@
 import db from "../db/db.js";
 import { badRequest, SEVERITIES } from "../lib/http.js";
+import { newsOf, queueNews } from "./webhookService.js";
 
 const RISK_LEVELS = ["low", "medium", "high", "critical", "unknown"];
 const MAX_TIMELINE = 20_000;
@@ -195,8 +196,9 @@ const saveEvents = async (client, reportId, timeline) => {
 // leave those incidents and alerts as they are, so removing the import cannot take them along
 const saveIncidents = async (client, reportId, incidents, source) => {
   const reopened = [];
+  const news = [];
   for (const i of incidents) {
-    const before = await client.query("SELECT id, status, payload -> 'finding_ids' AS findings FROM incidents WHERE incident_key = $1 FOR UPDATE", [i.key]);
+    const before = await client.query("SELECT id, status, severity, last_seen, payload -> 'finding_ids' AS findings FROM incidents WHERE incident_key = $1 FOR UPDATE", [i.key]);
     const known = before.rows[0];
     const grew = known && i.payload.finding_ids.some((id) => !(known.findings ?? []).includes(id));
     const { rows } = await client.query(
@@ -215,15 +217,20 @@ const saveIncidents = async (client, reportId, incidents, source) => {
         i.first_seen, i.last_seen, i.event_count, i.payload, i.background, i.source]
     );
     if (!rows[0]) continue;
+    let reopenedBy = null;
     if (grew && known.status === "resolved") {
       reopened.push(rows[0].id);
       await client.query("UPDATE incidents SET status = 'open' WHERE id = $1", [rows[0].id]);
-      await client.query(
-        "INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'status', 'aegoria', 'resolved to open, new activity was found')",
+      const note = await client.query(
+        "INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'status', 'aegoria', 'resolved to open, new activity was found') RETURNING id",
         [rows[0].id]
       );
+      reopenedBy = note.rows[0].id;
     }
+    const found = newsOf(i, known, reopenedBy);
+    if (found) news.push({ id: rows[0].id, severity: i.severity, ...found });
   }
+  if (news.length) await queueNews(client, news);
 
   // two incidents can turn out to be one. the one that was absorbed goes away, unless someone
   // already worked on it

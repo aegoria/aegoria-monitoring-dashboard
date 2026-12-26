@@ -61,6 +61,38 @@ the **record** on the team page says who did what: sign ins and failed tries, an
 
 if somebody lost their phone and the recovery codes, an admin takes their second factor off on the team page. if it happened to the only admin, it takes the database: `UPDATE accounts SET totp_on = FALSE, totp_secret = NULL WHERE username = 'admin';`
 
+## webhooks
+
+an admin can have incidents announced somewhere else, in a chat or to a program of your own. it is quiet on purpose. an incident is told when it is new, when it got worse, when it goes on after somebody resolved it, and when it comes back after a week, each of those once. background guessing, imported logs, old logs and what somebody dismissed are left out. the first message leaves after ten seconds and holds everything that came up by then. after that there is one every ten minutes at most, or every minute while something is critical.
+
+`format` is `chat` or `json`. `chat` sends `{"text": "..."}`, the format of slack's incoming webhooks, which mattermost and rocket.chat read as well, and discord if `/slack` is added to the address. `json` is for programs:
+
+```json
+{
+  "type": "incidents",
+  "timestamp": "2026-12-01T10:32:11.000Z",
+  "data": {
+    "incidents": [
+      {
+        "change": "new",
+        "id": 7,
+        "title": "host takeover on web-prod-01 from 203.0.113.66",
+        "severity": "critical",
+        "score": 92,
+        "url": "https://console.example.com/incidents/7"
+      }
+    ],
+    "more": 0
+  }
+}
+```
+
+`change` is `new`, `worse`, `reopened` or `back`. each incident also has its `key`, `summary`, `status`, `hosts`, `users`, `source_ips`, `techniques`, `events`, `first_seen`, `last_seen` and the first `advice`. a message holds the ten worst, `more` says how many were left out.
+
+anything but a 2xx answer within ten seconds means that it did not arrive. then it is sent again, with the same id and longer and longer pauses, for two days. an answer can get lost too, so the same message may arrive twice.
+
+messages are signed as described on [standardwebhooks.com](https://www.standardwebhooks.com), where there are libraries to check that. by hand: `webhook-signature` is `v1,` and the base64 of an hmac-sha256 over `<webhook-id>.<webhook-timestamp>.<body>`. its key is the part of your signing key behind `whsec_`, which is base64 too. refuse a message whose timestamp is more than five minutes off. the signing key is shown once, when the webhook is added.
+
 ## configuration
 
 all settings live in `backend/.env`. the example file lists every one of them.
@@ -72,9 +104,11 @@ all settings live in `backend/.env`. the example file lists every one of them.
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `5432`, `postgres`, `postgres`, `monitoring_db` | |
 | `ADMIN_USERNAME`, `ADMIN_DISPLAY_NAME` | `admin`, `security lead` | the account that always works. if you change the username, the former account is disabled |
 | `ADMIN_PASSWORD` | none | at least 8 characters. that account cannot sign in until it's set, and changing it ends its sessions |
-| `AUTH_SECRET` | random | at least 32 characters. second factors are encrypted with it, so without it they cannot be turned on, and after a change they can only be passed with a recovery code. required in production |
+| `AUTH_SECRET` | random | at least 32 characters. second factors and webhooks are encrypted with it, so without it there are none. after a change, a second factor can only be passed with a recovery code, and webhooks have to be added again. required in production |
 | `AUTH_TTL_HOURS` | `8` | how long a session lasts |
 | `TRUST_PROXY` | none | proxies in front of the api, comma separated: addresses, networks or `loopback` and `uniquelocal`. without it everybody behind a proxy counts as one place when signing in |
+| `CONSOLE_URL` | the first of `CORS_ORIGINS` | where people open the console, for the links in webhook messages |
+| `AEGORIA_WEBHOOK_ALLOW` | none | addresses or networks of your own that webhooks may be sent to, comma separated |
 | `AEGORIA_INGEST_TOKEN` | none | at least 16 characters. must match the value in `ai-model/.env` |
 | `AEGORIA_RUST_URL`, `AEGORIA_AI_URL` | ports 3000 and 5001 on localhost | where the system page looks for the other services |
 | `BODY_LIMIT` | `32mb` | largest report accepted |
@@ -154,6 +188,10 @@ the interface is deliberately plain: dark, monochrome, on a fixed grid, with num
 | delete | `/accounts/:id/second-factor` | admin |
 | get, delete | `/accounts/:id/sessions`, `/accounts/:id/sessions/:session` | admin |
 | get | `/record`, `/record/check` | admin |
+| get, post | `/webhooks` | admin |
+| patch, delete | `/webhooks/:id` | admin |
+| post | `/webhooks/:id/test` | admin |
+| get | `/webhooks/:id/messages` | admin |
 
 ## security notes
 
@@ -162,6 +200,8 @@ passwords are kept as scrypt hashes, and session tokens, links and recovery code
 queries are parameterized and inputs are validated, so bad input gets a clear 400 rather than a database error. unexpected errors are logged on the server and the client only sees a generic message. the api sends standard security headers, only accepts requests from the configured origins, and listens on localhost unless told otherwise. if postgres goes away the api answers with 503 instead of crashing.
 
 what is in a log was written by strangers too, so it stays text wherever it goes: in the console, in the csv file, where no cell starts a formula, and in the markdown file, where a user name cannot bring its own link or picture.
+
+a webhook makes the api send something to an address that somebody typed in, from a place where the inside of the network can be reached. so only https is allowed, a redirect is not followed, and nothing goes to an address inside a network, whatever name leads there. this is checked for the very connection the message is sent over, so a name cannot lead somewhere else a moment later. of the answer only the status is shown. for a chat server of your own, `AEGORIA_WEBHOOK_ALLOW` opens its address, also for plain http. addresses and signing keys are encrypted in the database.
 
 for people on other machines put https in front of the console. it is served over plain http, and passwords would travel readable.
 

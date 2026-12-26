@@ -34,6 +34,10 @@ const config = {
   corsOrigins: list(env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173"),
   // whose word is taken for the address of a visitor, such as the nginx in front of the api. nobody's by default
   trustProxy: list(env.TRUST_PROXY),
+  // where people open the console, for the links in notifications
+  consoleUrl: (env.CONSOLE_URL || list(env.CORS_ORIGINS)[0] || "http://localhost:5173").replace(/\/+$/, ""),
+  // addresses inside the network that notifications may be sent to. none by default, see lib/outside.js
+  webhookAllow: list(env.AEGORIA_WEBHOOK_ALLOW),
   db: {
     host: env.DB_HOST || "localhost",
     port: int(env.DB_PORT, 5432),

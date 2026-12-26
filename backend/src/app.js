@@ -16,6 +16,7 @@ import incidentsRoutes from "./routes/incidents.js";
 import libraryRoutes from "./routes/library.js";
 import logsRoutes from "./routes/logs.js";
 import reportsRoutes from "./routes/reports.js";
+import webhooksRoutes from "./routes/webhooks.js";
 import { fetchCoverage } from "./services/incidentService.js";
 import { searchRoute } from "./services/searchService.js";
 import { fetchSystem } from "./services/systemService.js";
@@ -70,6 +71,7 @@ app.use((req, res, next) => (["GET", "HEAD"].includes(req.method) ? next() : atL
 
 app.use("/accounts", atLeast("admin"), accounts);
 app.use("/record", atLeast("admin"), record);
+app.use("/webhooks", atLeast("admin"), webhooksRoutes);
 app.use("/devices", devicesRoutes);
 app.use("/logs", logsRoutes);
 app.use("/alerts", alertsRoutes);

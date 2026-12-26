@@ -46,7 +46,7 @@ the pipeline sends one json report. the api checks the token first, then splits 
 | `incident_notes` | the history of an incident | a note, a status change, a tick, a verdict |
 | `investigation_steps` | the checklist | one step, and who did it when |
 
-four more are about the people who work with it: `accounts`, `sessions`, `recovery_codes` and `record_entries`, which says who did what.
+four more are about the people who work with it: `accounts`, `sessions`, `recovery_codes` and `record_entries`, which says who did what. and three are about webhooks: `webhooks`, the `webhook_messages` that were sent, and `webhook_news`, what each of them was told already.
 
 every item comes with an id the engine computed from its content. the api uses those ids to **skip what it already has**, so the same log sent twice, or followed live, never shows up twice. when an attack grows, its incident is updated, not duplicated.
 
@@ -123,6 +123,7 @@ code: `backend/src/services/investigationService.js` and `frontend/src/component
 | a stolen password | a right password without a right code is shown to the owner, who can say "that was me", and to every admin |
 | sessions | looked up on every request, so ending one or disabling somebody counts at once |
 | the record | who did what. the database refuses to change or delete an entry, and each is sealed together with the one before it |
+| webhooks | signed, with the time. never to an address inside the network, unless the server's settings open it |
 | reports in | a separate token, checked before anything is read |
 | queries | always with parameters, never glued together from input |
 | input | checked, bad input gets a clear 400, not a crash |
@@ -154,6 +155,7 @@ backend/
     accountService.js         accounts, passwords, links
     sessionService.js         who is signed in where
     recordService.js          who did what, and the check that nobody changed it
+    webhookService.js         what is news, and sending it until it arrives
   data/attack.json            the att&ck data
   test/                       run against a real postgres
 database/schema.sql           every table, applied on start

@@ -90,6 +90,15 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - the record can only grow. a check shows whether somebody changed it in the database, and a seal to keep elsewhere shows whether its end was cut off
 - the account from the server's settings is an admin and always works, so nobody can be locked out for good
 
+### webhooks
+
+- incidents can be announced in a chat or to a program of your own, from the severity you choose on
+- told once each: an incident that is new, got worse, goes on after it was resolved, or comes back after a week
+- several at once are one message, and there is a pause before the next one
+- what does not arrive is sent again for two days, always with the same id
+- every message is signed together with the time, so the other side can tell it is real and not an old one
+- a test says at once whether an address works, and what is wrong with it
+
 ## getting around
 
 - press `/` or ctrl k anywhere to search incidents, alerts, devices, addresses, cases and groups
@@ -118,6 +127,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - every query is parameterized and every input is checked, so bad input gets a clear message
 - standard security headers, a fixed list of allowed origins, and localhost only unless told otherwise
 - if postgres goes away, the api answers that it is unavailable instead of crashing
+- webhooks cannot be used to look around inside the network, not with a redirect or a name that changes its address either
 - the live update channel only says that something changed, no data goes through it
 
 ## for developers

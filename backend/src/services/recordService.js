@@ -2,7 +2,7 @@ import db from "../db/db.js";
 import { record } from "../db/record.js";
 import { Where } from "../lib/http.js";
 
-export const AREAS = ["sign in", "accounts", "incidents", "alerts", "imports"];
+export const AREAS = ["sign in", "accounts", "incidents", "alerts", "imports", "webhooks"];
 
 // strangers can fail to sign in as often as they like. past this many in an hour only their number is kept
 const LISTED_PER_HOUR = 200;

@@ -247,6 +247,46 @@ CREATE TABLE IF NOT EXISTS stopped_sign_ins (
     PRIMARY KEY (account_id, address)
 );
 
+-- where new incidents are announced. most such addresses contain a token, so the whole address is encrypted like
+-- the key the messages are signed with, both with a key made from AUTH_SECRET
+CREATE TABLE IF NOT EXISTS webhooks (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(60) NOT NULL,
+    host TEXT NOT NULL,                     -- the part of the address that is shown
+    address TEXT NOT NULL,
+    signing_key TEXT NOT NULL,
+    format VARCHAR(10) NOT NULL CHECK (format IN ('json', 'chat')),
+    min_severity VARCHAR(20) NOT NULL CHECK (min_severity IN ('medium', 'high', 'critical')),
+    paused BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- one message holds everything there was to say at that moment. it is sent again until it arrives, with the same id
+CREATE TABLE IF NOT EXISTS webhook_messages (
+    id UUID PRIMARY KEY,
+    webhook_id INT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    incidents INT NOT NULL,                 -- 0 for a test
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    attempts INT NOT NULL DEFAULT 0,
+    next_try TIMESTAMP,                     -- null when it arrived or was given up, and always for a test
+    sent_at TIMESTAMP,
+    problem TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_messages ON webhook_messages (webhook_id, created_at DESC);
+
+-- what each of them was told or will be told. the topic makes sure that nothing is told twice
+CREATE TABLE IF NOT EXISTS webhook_news (
+    id BIGSERIAL PRIMARY KEY,
+    webhook_id INT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+    incident_id INT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    change VARCHAR(10) NOT NULL CHECK (change IN ('new', 'worse', 'reopened', 'back')),
+    topic TEXT NOT NULL,
+    told BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (webhook_id, topic)
+);
+
 -- the record: who did what. entries are numbered without gaps, and each has a seal made from itself and the
 -- seal before it, so one that was changed or taken out later shows. the api can only add to it. whoever has the
 -- password of the database can still remove the triggers, but not make the old seals fit

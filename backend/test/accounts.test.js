@@ -211,7 +211,7 @@ test("a reader changes nothing, and an analyst no accounts", async () => {
       assert.deepEqual([forReader, forAnalyst], [401, 401]); // reports come from the pipeline, not from people
       continue;
     }
-    const adminOnly = /^\/(accounts|record)/.test(pattern) || name === "DELETE /imports/:source";
+    const adminOnly = /^\/(accounts|record|webhooks)/.test(pattern) || name === "DELETE /imports/:source";
     assert.equal(forReader === 403, method !== "GET" || adminOnly, `${name} answers a reader with ${forReader}`);
     assert.equal(forAnalyst === 403, adminOnly, `${name} answers an analyst with ${forAnalyst}`);
     if (forReader === 403) refused += 1;
@@ -250,7 +250,7 @@ test("reading changes nothing, and shows nobody's secrets", async () => {
   const before = await contents();
   let opened = 0;
   for (const [method, pattern] of routes()) {
-    if (method !== "GET" || pattern === "/live" || /^\/(accounts|record)/.test(pattern)) continue;
+    if (method !== "GET" || pattern === "/live" || /^\/(accounts|record|webhooks)/.test(pattern)) continue;
     const { status, body } = await call(filled(pattern), { as: reader.token });
     assert.equal(status, 200, `${pattern} answers with ${status}`);
     const text = typeof body === "string" ? body : JSON.stringify(body);

@@ -8,7 +8,7 @@ info:
     storage, accounts and read api behind the aegoria console. the pipeline orchestrator
     posts reports with a shared ingest token, people sign in at /auth/login and send the
     token they get as authorization bearer. there are three roles: a reader may get
-    everything here except /accounts and /record, an analyst may also change incidents and
+    everything here except /accounts, /record and /webhooks, an analyst may also change incidents and
     alerts, an admin everything. whoever may not gets a 403. all timestamps are utc.
 
 servers:
@@ -19,6 +19,7 @@ tags:
   - name: health
   - name: auth
   - name: accounts
+  - name: webhooks
   - name: reports
   - name: logs
   - name: alerts
@@ -362,7 +363,7 @@ paths:
       tags: [accounts]
       summary: who did what, newest first
       parameters:
-        - { name: area, in: query, schema: { type: string, enum: [sign in, accounts, incidents, alerts, imports] } }
+        - { name: area, in: query, schema: { type: string, enum: [sign in, accounts, incidents, alerts, imports, webhooks] } }
         - { name: q, in: query, description: "a person, an address or a word", schema: { type: string, maxLength: 120 } }
         - { $ref: "#/components/parameters/limit" }
         - { $ref: "#/components/parameters/offset" }
@@ -385,6 +386,92 @@ paths:
         - { name: seal, in: query, description: "a newest seal that was kept somewhere else, to see whether the end was cut off", schema: { type: string, minLength: 64, maxLength: 64 } }
       responses:
         "200": { description: "entries, broken_at (the first entry that does not fit, or null), noted_at (the entry of the given seal, or null) and the newest seal" }
+
+  /webhooks:
+    get:
+      tags: [webhooks]
+      summary: where new incidents are announced
+      description: >
+        of the address only the host is shown, the rest often is a password. problem says what was wrong with the
+        newest message, next_try when it is sent again. both are null when it arrived.
+      responses:
+        "200":
+          description: all of them
+          content:
+            application/json:
+              example:
+                - { id: 1, name: team chat, host: chat.example.com, format: chat, min_severity: high, paused: false,
+                    created_at: "2026-12-01T09:00:00.000Z", last_sent: "2026-12-01T10:32:11.000Z", problem: null, attempts: 1, next_try: null }
+    post:
+      tags: [webhooks]
+      summary: add one
+      description: >
+        what a message looks like and how to check its signature is described in the readme.
+        the answer holds signing_key, which is not shown again. addresses inside a network are refused, and so is
+        http, unless AEGORIA_WEBHOOK_ALLOW on the server opens them.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address]
+              properties:
+                name: { type: string, maxLength: 60 }
+                address: { type: string, maxLength: 2000 }
+                format: { type: string, enum: [json, chat], default: json }
+                min_severity: { type: string, enum: [critical, high, medium], default: high }
+      responses:
+        "201": { description: "the webhook, with its signing_key" }
+        "400": { description: "a missing field, or an address that nothing may be sent to" }
+        "409": { description: "there are ten already, or the server has no AUTH_SECRET" }
+
+  /webhooks/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      tags: [webhooks]
+      summary: pause it, start it again, or change from which severity on it tells
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paused: { type: boolean }
+                min_severity: { type: string, enum: [critical, high, medium] }
+      responses:
+        "200": { description: the webhook }
+        "404": { description: no such webhook }
+    delete:
+      tags: [webhooks]
+      summary: remove it, with everything that was still waiting
+      responses:
+        "200": { description: removed }
+        "404": { description: no such webhook }
+
+  /webhooks/{id}/test:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      tags: [webhooks]
+      summary: send a test message now
+      responses:
+        "200":
+          description: whether it arrived
+          content:
+            application/json:
+              example: { arrived: false, problem: nothing listens there }
+        "404": { description: no such webhook }
+
+  /webhooks/{id}/messages:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      tags: [webhooks]
+      summary: the newest twenty messages, and what became of them
+      responses:
+        "200": { description: "when it was written, how many incidents it holds, attempts, sent_at, problem and next_try" }
+        "404": { description: no such webhook }
 
   /reports:
     post:

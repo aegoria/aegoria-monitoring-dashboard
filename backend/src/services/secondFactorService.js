@@ -9,6 +9,7 @@ import { decrypt, encrypt, hashToken, newDevice } from "../lib/secrets.js";
 import { base32, newRecoveryCodes, plainRecoveryCode, stepOf } from "../lib/totp.js";
 import { confirmOwner, lockAccount } from "./accountService.js";
 
+const PURPOSE = "second factor";
 const isAppCode = (code) => /^\d{6}$/.test(code);
 
 export const startSecondFactor = async (user, password) => {
@@ -17,7 +18,7 @@ export const startSecondFactor = async (user, password) => {
   }
   await confirmOwner(user, password);
   const secret = crypto.randomBytes(20);
-  const { rowCount } = await db.query("UPDATE accounts SET totp_secret = $2 WHERE id = $1 AND NOT totp_on", [user.id, encrypt(secret)]);
+  const { rowCount } = await db.query("UPDATE accounts SET totp_secret = $2 WHERE id = $1 AND NOT totp_on", [user.id, encrypt(secret, PURPOSE)]);
   if (!rowCount) throw conflict("there is a second factor already, turn it off first");
   const text = base32(secret);
   return {
@@ -34,7 +35,7 @@ export const confirmSecondFactor = (user, code) =>
     if (account.totp_on || !account.totp_secret) throw conflict("start setting up the second factor first");
     const wait = confirmations.take(user.id);
     if (wait) throw tooMany("wrong codes", wait);
-    const step = isAppCode(code) ? stepOf(decrypt(account.totp_secret), code) : undefined;
+    const step = isAppCode(code) ? stepOf(decrypt(account.totp_secret, PURPOSE), code) : undefined;
     if (step === undefined) throw new HttpError(403, "that code does not fit. is the clock of your phone right?");
     confirmations.forget(user.id);
 
@@ -80,7 +81,7 @@ export const spendCode = async (account, text) => {
   if (isAppCode(code)) {
     let secret;
     try {
-      secret = decrypt(account.totp_secret);
+      secret = decrypt(account.totp_secret, PURPOSE);
     } catch {
       throw conflict("codes cannot be checked because AUTH_SECRET was changed on the server, use a recovery code");
     }
