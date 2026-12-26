@@ -45,7 +45,7 @@ router.patch(
     const id = parseId(req.params.id);
     const status = parseChoice(req.body?.status, "status", ALERT_STATUSES);
     if (!status) throw badRequest("status is required");
-    const alert = await changeAlertStatus(id, status);
+    const alert = await changeAlertStatus(id, status, req.user);
     if (!alert) throw notFound("alert");
     publish("alert", { alert_id: id });
     res.json(alert);

@@ -1,15 +1,29 @@
 // small request helpers shared by every route
+import express from "express";
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  // details are sent along with the message
+  constructor(status, message, details = {}) {
     super(message);
     this.status = status;
-    this.expose = status < 500;
+    this.details = details;
   }
 }
 
 export const badRequest = (message) => new HttpError(400, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
+export const conflict = (message) => new HttpError(409, message);
+export const tooMany = (what, seconds, help = "") => {
+  const minutes = Math.ceil(seconds / 60);
+  const [n, unit] = minutes < 90 ? [minutes, "minute"] : [Math.ceil(minutes / 60), "hour"];
+  return new HttpError(429, `too many ${what}, try again in ${n} ${unit}${n === 1 ? "" : "s"}${help}`, { retry_after: seconds });
+};
+
+// postgres stores neither zero bytes nor broken unicode, and log lines can contain both. one such
+// line must not be able to keep a whole report out of the database
+const storable = (key, value) =>
+  typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value;
+export const readJson = (limit) => express.json({ limit, reviver: storable });
 
 // wraps async handlers so rejections reach the error middleware
 export const handle = (fn) => (req, res, next) => {

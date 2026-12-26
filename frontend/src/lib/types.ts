@@ -12,10 +12,99 @@ export interface Page<T> {
 
 export type Details = Record<string, string | number | boolean | null> | null;
 
+export type Role = "reader" | "analyst" | "admin";
+
 export interface User {
+  id: number;
   username: string;
   name: string;
-  role: string;
+  role: Role;
+  from_environment: boolean;
+  second_factor: boolean;
+}
+
+// somebody who may sign in, as an admin sees them
+export interface Account extends User {
+  disabled: boolean;
+  has_password: boolean;
+  link_expires: string | null;
+  last_login: string | null;
+  sessions: number;
+}
+
+// opens the page where the owner of an account chooses a password. shown once
+export interface AccountLink {
+  token: string;
+  expires_at: string;
+}
+
+export interface SignedIn {
+  id: number;
+  address: string | null;
+  agent: string | null;
+  created_at: string;
+  last_seen: string;
+  expires_at: string;
+  current?: boolean;
+}
+
+// the password was right, but no right code followed
+export interface StoppedSignIn {
+  account_id: number;
+  username: string;
+  name: string;
+  address: string;
+  wrong_codes: number;
+  last_at: string;
+}
+
+export interface RecordEntry {
+  id: number;
+  at: string;
+  who: string | null;
+  address: string | null;
+  area: string;
+  what: string;
+}
+
+export interface RecordCheck {
+  entries: number;
+  broken_at: number | null;
+  noted_at: number | null;
+  seal: string | null;
+}
+
+// where incidents are announced. of the address, only the host is shown
+export interface Webhook {
+  id: number;
+  name: string;
+  host: string;
+  format: "json" | "chat";
+  min_severity: "critical" | "high" | "medium";
+  paused: boolean;
+  created_at: string;
+  last_sent: string | null;
+  // these three are about the newest message
+  problem: string | null;
+  attempts: number | null;
+  next_try: string | null;
+}
+
+export interface WebhookMessage {
+  id: string;
+  created_at: string;
+  // none in a test
+  incidents: number;
+  attempts: number;
+  next_try: string | null;
+  sent_at: string | null;
+  problem: string | null;
+}
+
+export interface WebhookTest {
+  arrived: boolean;
+  problem: string | null;
+  links_to: string;
 }
 
 export interface LogEntry {
@@ -260,11 +349,15 @@ export interface SearchHit {
 
 export interface SystemState {
   database: { up: boolean };
-  engine: { up: boolean; ms: number | null; version: string | null; stream: { running: boolean } | null };
+  // how much each log brings in, from the newest report
+  logs: { at: string; items: { path: string; lines: number; events: number; events_per_day: number }[] } | null;
+  // refused: why a service that is up does not answer the dashboard
+  engine: { up: boolean; ms: number | null; version: string | null; stream: { running: boolean } | null; refused: string | null };
   ai: {
     up: boolean;
     ms: number | null;
     version: string | null;
+    refused: string | null;
     model: {
       ready: boolean;
       frozen: boolean;

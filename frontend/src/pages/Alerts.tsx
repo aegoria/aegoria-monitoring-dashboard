@@ -3,15 +3,18 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { DetailList, Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Reasons, Segmented, Severity, Status } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { csvEscape, downloadFile, fmtDateTime, fmtScore } from "../lib/format";
 import type { Alert, AlertPage, AlertStatus } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
 const LIMIT = 50;
+const PER_REQUEST = 500;
 const SOURCES = { ENGINE: "rust engine", RULE: "ai service rule", MODEL: "the model alone, no rule matched" };
 type StatusFilter = AlertStatus | "all";
 
 function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () => void; onChanged: (a: Alert) => void }) {
+  const { can } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +35,7 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
       onClose={onClose}
       label={<>alert #{alert.id} / <Severity level={alert.severity} /></>}
       title={alert.title ?? "alert"}
-      footer={
+      footer={can("analyst") && (
         <>
           {alert.status !== "acknowledged" && alert.status !== "resolved" && (
             <button className="btn" disabled={busy} onClick={() => setStatus("acknowledged")}>acknowledge</button>
@@ -43,7 +46,7 @@ function AlertDrawer({ alert, onClose, onChanged }: { alert: Alert; onClose: () 
             <button className="btn" disabled={busy} onClick={() => setStatus("open")}>reopen</button>
           )}
         </>
-      }
+      )}
     >
       <dl className="kv" style={{ marginBottom: 28 }}>
         <dt>status</dt>
@@ -122,6 +125,9 @@ export default function Alerts() {
   const q = useDebounced(search);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Alert | null>(null);
+  // how many the export has so far, null when there is none
+  const [exported, setExported] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -147,12 +153,26 @@ export default function Alerts() {
   };
 
   const exportCsv = async () => {
-    const page = await api.get<AlertPage>("/alerts", { ...filters, limit: 500 });
-    const head = ["id", "severity", "status", "title", "device", "score", "created_at", "description"];
-    const rows = page.items.map((a) =>
-      [a.id, a.severity, a.status, a.title, a.device_id, a.score, a.created_at, a.description].map(csvEscape).join(",")
-    );
-    downloadFile(`aegoria-alerts-${new Date().toISOString().slice(0, 10)}.csv`, [head.join(","), ...rows].join("\n"), "text/csv");
+    const alerts = new Map<number, Alert>();
+    setExported(0);
+    setExportError(null);
+    try {
+      for (let at = 0, total = 1; at < total; at += PER_REQUEST) {
+        const page = await api.get<AlertPage>("/alerts", { ...filters, limit: PER_REQUEST, offset: at });
+        total = page.total;
+        for (const a of page.items) alerts.set(a.id, a);
+        setExported(alerts.size);
+      }
+      const head = ["id", "severity", "status", "title", "device", "score", "created_at", "description"];
+      const rows = [...alerts.values()].map((a) =>
+        [a.id, a.severity, a.status, a.title, a.device_id, a.score, a.created_at, a.description].map(csvEscape).join(",")
+      );
+      downloadFile(`aegoria-alerts-${new Date().toISOString().slice(0, 10)}.csv`, [head.join(","), ...rows].join("\n"), "text/csv");
+    } catch (err) {
+      setExportError((err as Error).message);
+    } finally {
+      setExported(null);
+    }
   };
 
   const counts = list.data?.by_status ?? {};
@@ -163,8 +183,13 @@ export default function Alerts() {
       <PageHead
         title="alerts"
         meta={list.data ? `${list.data.total} matching / open first, most severe first` : "loading"}
-        actions={<button className="btn" onClick={exportCsv} disabled={!list.data?.total}>export csv</button>}
+        actions={
+          <button className="btn" onClick={exportCsv} disabled={!list.data?.total || exported !== null}>
+            {exported ? `${exported} so far` : "export csv"}
+          </button>
+        }
       />
+      {exportError && <ErrorLine message={`the export stopped: ${exportError}`} onRetry={exportCsv} />}
 
       <div className="toolbar">
         <Segmented<StatusFilter>

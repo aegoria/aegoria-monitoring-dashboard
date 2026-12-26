@@ -1,44 +1,62 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { api, session, setUnauthorizedHandler } from "./api";
-import type { User } from "./types";
+import { api, devices, session, setUnauthorizedHandler } from "./api";
+import type { Role, User } from "./types";
+
+// each may do everything the ones before it may. the api decides, this only keeps buttons away that would fail
+const ROLES: Role[] = ["reader", "analyst", "admin"];
 
 interface AuthState {
   user: User | null;
   checking: boolean;
-  signIn: (username: string, password: string) => Promise<void>;
+  can: (role: Role) => boolean;
+  signIn: (username: string, password: string, code?: string) => Promise<void>;
   signOut: () => void;
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+const fetchMe = async () => (await api.get<{ user: User }>("/auth/me")).user;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(() => session.get() !== null);
 
-  const signOut = useCallback(() => {
+  const forget = useCallback(() => {
     session.clear();
     setUser(null);
   }, []);
+  const refresh = useCallback(async () => setUser(await fetchMe()), []);
 
   // a stored token is only trusted after the server confirms it
   useEffect(() => {
-    setUnauthorizedHandler(signOut);
+    setUnauthorizedHandler(forget);
     if (!session.get()) return;
-    api
-      .get<{ user: User }>("/auth/me")
-      .then((res) => setUser(res.user))
+    fetchMe()
+      .then(setUser)
       .catch(() => session.clear())
       .finally(() => setChecking(false));
-  }, [signOut]);
+  }, [forget]);
 
-  const signIn = useCallback(async (username: string, password: string) => {
-    const res = await api.post<{ token: string; user: User }>("/auth/login", { username, password });
+  const signIn = useCallback(async (username: string, password: string, code?: string) => {
+    const res = await api.post<{ token: string; user: User; device: string }>("/auth/login", {
+      username, password, code, device: devices.get(username)
+    });
     session.set(res.token);
+    devices.set(username, res.device);
     setUser(res.user);
   }, []);
 
-  const value = useMemo(() => ({ user, checking, signIn, signOut }), [user, checking, signIn, signOut]);
+  // the session has to end on the server as well. if that cannot be reached it ends there by itself later
+  const signOut = useCallback(() => {
+    api.post("/auth/logout", {}).catch(() => {});
+    forget();
+  }, [forget]);
+
+  const value = useMemo(() => {
+    const can = (role: Role) => user !== null && ROLES.indexOf(user.role) >= ROLES.indexOf(role);
+    return { user, checking, can, signIn, signOut, refresh };
+  }, [user, checking, signIn, signOut, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

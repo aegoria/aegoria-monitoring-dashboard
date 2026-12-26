@@ -17,14 +17,18 @@ export const streamUpdates = (req, res) => {
 
   const heartbeat = setInterval(() => res.write(": still here\n\n"), HEARTBEAT_MS);
   // a stream must not outlive the session it was opened with
-  const expiry = setTimeout(() => res.end(), Math.min(req.user.exp * 1000 - Date.now(), 2 ** 31 - 1));
-  const client = { res };
+  const expiry = setTimeout(() => res.end(), Math.min(req.user.expires_at - Date.now(), 2 ** 31 - 1));
+  const client = { res, session: req.user.session };
   clients.add(client);
   res.on("close", () => {
     clearInterval(heartbeat);
     clearTimeout(expiry);
     clients.delete(client);
   });
+};
+
+export const endStreams = (sessions) => {
+  for (const { res, session } of clients) if (sessions.includes(session)) res.end();
 };
 
 export const closeStreams = () => {

@@ -1,4 +1,6 @@
 // the addresses that logged in, or tried to: who they are to us, from what the logs say
+import net from "node:net";
+
 import db from "../db/db.js";
 
 const STATS = `
@@ -81,5 +83,6 @@ export const blocklist = async (failures) => {
      ORDER BY rank, ip`,
     [failures]
   );
-  return rows;
+  // some programs log a name instead of an address, and a firewall refuses the whole list for one of those
+  return rows.filter((row) => net.isIP(row.ip));
 };

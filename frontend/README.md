@@ -7,6 +7,7 @@ npm install
 npm run dev       # http://localhost:5173
 npm run build
 npm run lint
+npm test          # needs node 22.18 or newer
 npm run preview
 ```
 

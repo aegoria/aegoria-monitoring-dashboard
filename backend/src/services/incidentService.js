@@ -1,4 +1,5 @@
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { Where } from "../lib/http.js";
 import { current, techniqueInfo } from "./caseService.js";
 
@@ -84,7 +85,7 @@ export const fetchIncidentById = async (id) => {
   return { ...incident, events: events.rows, alerts: alerts.rows, notes: notes.rows };
 };
 
-export const changeIncidentStatus = async (id, status, author) => {
+export const changeIncidentStatus = async (id, status, by) => {
   const found = await db.transaction(async (client) => {
     const { rows } = await client.query("SELECT status FROM incidents WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) return false;
@@ -96,7 +97,7 @@ export const changeIncidentStatus = async (id, status, author) => {
     );
     await client.query(
       "INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'status', $2, $3)",
-      [id, author, `${rows[0].status} to ${status}`]
+      [id, by.username, `${rows[0].status} to ${status}`]
     );
     // closing the incident closes the alerts it is made of. nobody should have to click through them
     if (!ACTIVE.includes(status)) {
@@ -105,18 +106,23 @@ export const changeIncidentStatus = async (id, status, author) => {
         [id]
       );
     }
+    await record(client, by, "incidents", `set incident ${id} from ${rows[0].status} to ${status}`);
     return true;
   });
   return found ? fetchIncidentById(id) : null;
 };
 
-export const addNote = async (id, body, author) => {
-  const result = await db.query(
-    `INSERT INTO incident_notes (incident_id, kind, author, body)
-     SELECT id, 'note', $2, $3 FROM incidents WHERE id = $1 RETURNING id`,
-    [id, author, body]
-  );
-  return result.rowCount ? fetchIncidentById(id) : null;
+export const addNote = async (id, body, by) => {
+  const found = await db.transaction(async (client) => {
+    const { rowCount } = await client.query(
+      `INSERT INTO incident_notes (incident_id, kind, author, body)
+       SELECT id, 'note', $2, $3 FROM incidents WHERE id = $1`,
+      [id, by.username, body]
+    );
+    if (rowCount) await record(client, by, "incidents", `noted on incident ${id}: ${body}`);
+    return rowCount > 0;
+  });
+  return found ? fetchIncidentById(id) : null;
 };
 
 // every technique seen so far, for the att&ck matrix. names and stages follow the att&ck release we

@@ -12,7 +12,7 @@ const SHA256 = "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5
 const URL_ = `https://raw.githubusercontent.com/mitre-attack/attack-stix-data/${COMMIT}/enterprise-attack/enterprise-attack-${VERSION}.json`;
 const NOTICE =
   "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.";
-// left out on purpose: entries that name vendors of tools used to build this project
+// left out on purpose, as the readme says
 const LEAVE_OUT = new Set(["C0062", "C0064", "S9045"]);
 
 const raw = process.argv[2] ? await readFile(process.argv[2]) : Buffer.from(await (await fetch(URL_)).arrayBuffer());

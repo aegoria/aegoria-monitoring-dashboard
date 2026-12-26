@@ -1,8 +1,10 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, "evolve/**"]
   pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
 
 permissions:
   contents: read
@@ -18,13 +20,14 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: postgres
+          # a word of its own, the tests look for it in everything the api answers
+          POSTGRES_PASSWORD: only-in-the-tests
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -33,11 +36,15 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+        env:
+          DB_PASSWORD: only-in-the-tests
+          # what fails is also named in a note on the commit
+          NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/on-github.js --test-reporter-destination=stdout
   console:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -46,11 +53,26 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
+      - run: npm test
+        working-directory: frontend
       - run: npm run build
+        working-directory: frontend
+  # packages with known problems. also asked every monday, because they are found in versions we already have
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm audit
+        working-directory: backend
+      # mostly tools that only ever see our own code, so small problems can wait for the next update
+      - run: npm audit --audit-level=high
         working-directory: frontend
   images:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --target api -t aegoria-api .
       - run: docker build --target web -t aegoria-web .

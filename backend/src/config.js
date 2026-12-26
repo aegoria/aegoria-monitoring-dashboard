@@ -16,9 +16,11 @@ const list = (value) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-// without a fixed secret every restart signs users out, which is fine for local work only
+// protects second factors and lets known browsers be recognized. one that changes with every restart is fine for
+// trying things out, but not for a second factor
 let authSecret = env.AUTH_SECRET ?? "";
-if (authSecret.length < 32) {
+const secretIsTemporary = authSecret.length < 32;
+if (secretIsTemporary) {
   if (env.NODE_ENV === "production") {
     throw new Error("AUTH_SECRET must be at least 32 characters in production");
   }
@@ -30,6 +32,12 @@ const config = {
   port: int(env.PORT, 3001),
   host: env.HOST || "127.0.0.1",
   corsOrigins: list(env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173"),
+  // whose word is taken for the address of a visitor, such as the nginx in front of the api. nobody's by default
+  trustProxy: list(env.TRUST_PROXY),
+  // where people open the console, for the links in notifications
+  consoleUrl: (env.CONSOLE_URL || list(env.CORS_ORIGINS)[0] || "http://localhost:5173").replace(/\/+$/, ""),
+  // addresses inside the network that notifications may be sent to. none by default, see lib/outside.js
+  webhookAllow: list(env.AEGORIA_WEBHOOK_ALLOW),
   db: {
     host: env.DB_HOST || "localhost",
     port: int(env.DB_PORT, 5432),
@@ -42,9 +50,12 @@ const config = {
     password: env.ADMIN_PASSWORD || "",
     displayName: env.ADMIN_DISPLAY_NAME || "security lead",
     secret: authSecret,
+    secretIsTemporary,
     ttlSeconds: int(env.AUTH_TTL_HOURS, 8) * 3600
   },
   ingestToken: env.AEGORIA_INGEST_TOKEN || "",
+  // what the engine and the ai service ask for, when they were started with one
+  serviceToken: (env.AEGORIA_SERVICE_TOKEN || "").trim(),
   // only for signed ingest requests. a full report holds up to 20,000 events
   bodyLimit: env.BODY_LIMIT || "32mb",
   services: {

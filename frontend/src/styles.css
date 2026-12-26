@@ -149,6 +149,7 @@ select {
 .rail {
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   border-right: 1px solid var(--line);
   padding: 28px 0 20px;
   background: var(--bg);
@@ -212,6 +213,11 @@ select {
   color: var(--ink);
 }
 
+/* on a phone there is no room for the foot of the rail, where this is otherwise */
+.nav a.small-only {
+  display: none;
+}
+
 .nav a.active::before {
   content: "";
   position: absolute;
@@ -228,6 +234,34 @@ select {
   border-top: 1px solid var(--line);
   display: grid;
   gap: 14px;
+}
+
+.signed-in {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.signed-in button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.who {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who:hover,
+.who.active {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .status-line {
@@ -562,6 +596,10 @@ td.truncate {
   white-space: nowrap;
 }
 
+td.wrap {
+  overflow-wrap: anywhere;
+}
+
 .expand td {
   background: var(--surface);
   padding: 18px 14px 22px 48px;
@@ -644,6 +682,11 @@ td.truncate {
 
 .btn.primary:hover {
   background: #fff;
+}
+
+.btn.wide {
+  height: 42px;
+  justify-content: center;
 }
 
 .btn:disabled {
@@ -884,6 +927,7 @@ td.truncate {
 
 .drawer footer {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 18px 28px;
   border-top: 1px solid var(--line);
@@ -947,6 +991,7 @@ tr.tall td {
 
 .kv a:hover,
 .evidence a,
+.notice-line a,
 td a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1276,6 +1321,10 @@ code.block {
   font-size: 13px;
 }
 
+.notice-line {
+  margin: 24px var(--gutter) 0;
+}
+
 .skeleton {
   height: 14px;
   background: linear-gradient(90deg, var(--surface), var(--raised), var(--surface));
@@ -1335,11 +1384,40 @@ code.block {
   padding: 48px;
 }
 
-.login-form form {
+.login-form > div {
   width: 100%;
   max-width: 360px;
+}
+
+.login-form h2 {
+  margin: 10px 0 6px;
+  font: 300 30px/1.1 var(--sans);
+}
+
+.login-form .muted {
+  margin: 0 0 22px;
+}
+
+.login-form form,
+.stack {
   display: grid;
   gap: 18px;
+}
+
+.stack > p,
+.stack > .inline-form,
+.field > .inline-form {
+  margin: 0;
+}
+
+.field > .inline-form .btn {
+  height: 42px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .field {
@@ -1350,6 +1428,61 @@ code.block {
 .field .input {
   height: 42px;
   font-size: 14px;
+}
+
+/* accounts -------------------------------------------------------------- */
+
+.grid .stack .input {
+  max-width: 360px;
+}
+
+.warned {
+  max-width: 780px;
+  margin-bottom: 40px;
+}
+
+.setup {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 28px;
+}
+
+.setup .prose {
+  margin: 0;
+}
+
+/* a phone's camera needs the dark parts dark, whatever the rest of the console looks like */
+.qr {
+  width: 200px;
+  height: 200px;
+  background: #fff;
+  fill: #000;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, max-content));
+  gap: 8px 24px;
+  margin: 0;
+  padding: 14px;
+  background: var(--surface);
+  list-style: none;
+  font: 400 13px/1.4 var(--mono);
+}
+
+.sessions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sessions li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 /* motion ---------------------------------------------------------------- */
@@ -1381,6 +1514,12 @@ code.block {
 
 /* responsive ------------------------------------------------------------ */
 
+@media (max-height: 900px) and (min-width: 761px) {
+  .rail { padding-top: 20px; }
+  .brand { padding-bottom: 20px; }
+  .nav a { padding-top: 7px; padding-bottom: 7px; }
+}
+
 @media (max-width: 1100px) {
   .span-3, .span-4, .span-5, .span-6, .span-7, .span-8 { grid-column: span 12; }
   .stats { grid-template-columns: repeat(2, 1fr); }
@@ -1390,6 +1529,7 @@ code.block {
 
 @media (max-width: 760px) {
   :root { --gutter: 20px; }
+  .label { line-height: 1.5; }
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .rail { flex-direction: row; align-items: center; padding: 12px 0; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .brand { padding: 0 16px; }
@@ -1403,7 +1543,8 @@ code.block {
   .segmented { max-width: 100%; overflow-x: auto; }
   .chain:not(.compact) { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
   .nav { flex-direction: row; }
-  .nav a { grid-template-columns: auto auto; gap: 6px; padding: 8px 12px; }
+  .nav a, .nav a.small-only { display: grid; grid-template-columns: auto auto; gap: 6px; padding: 8px 12px; }
+  .setup { grid-template-columns: 1fr; }
   .nav a.active::before { top: auto; bottom: -12px; left: 12px; right: 12px; width: auto; height: 2px; }
   .page-head { flex-direction: column; align-items: flex-start; }
   .page-head h1 { font-size: 32px; }

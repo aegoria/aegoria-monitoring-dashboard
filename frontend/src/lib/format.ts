@@ -63,16 +63,18 @@ const EVENT_NAMES: Record<string, string> = {
   networkconnection: "network connection",
   privilegeescalation: "privilege escalation",
   fileaccess: "file access",
-  systemevent: "system event"
+  systemevent: "system event",
+  webrequest: "web request"
 };
 export const eventName = (value: string | null | undefined) =>
   value ? (EVENT_NAMES[value.toLowerCase()] ?? humanize(value)) : "-";
 
+// a spreadsheet runs whatever starts with one of = + - @, and half of what is in a log was written by strangers.
+// where columns are separated by semicolons, a new cell can also start in the middle of a text
 export const csvEscape = (value: unknown) => {
   const text = value === null || value === undefined ? "" : String(value);
-  // leading formula characters are neutralized so a spreadsheet never evaluates them
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  const safe = text.replace(/(^|[;\t\r\n])(\s*)(?=[=+\-@])/g, "$1$2'");
+  return /[",;\t\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
 export const downloadFile = (name: string, content: string, type: string) => {
@@ -82,6 +84,16 @@ export const downloadFile = (name: string, content: string, type: string) => {
   link.download = name;
   link.click();
   URL.revokeObjectURL(url);
+};
+
+// "firefox on windows", from what a browser says about itself. enough to recognize one's own
+export const browserName = (agent: string | null) => {
+  if (!agent) return "unknown program";
+  const find = (names: [RegExp, string][]) => names.find(([known]) => known.test(agent))?.[1];
+  // the order matters, most of them also claim to be chrome or safari
+  const browser = find([[/Edg/, "edge"], [/OPR/, "opera"], [/Firefox|FxiOS/, "firefox"], [/Chrome|CriOS/, "chrome"], [/Safari/, "safari"]]);
+  const system = find([[/Windows/, "windows"], [/Android/, "android"], [/iPhone|iPad/, "ios"], [/Mac OS X/, "macos"], [/CrOS/, "chromeos"], [/Linux/, "linux"]]);
+  return browser ? `${browser}${system ? ` on ${system}` : ""}` : agent.slice(0, 60);
 };
 
 // att&ck 20 split defense evasion. what aegoria filed under it was nearly always the impairing kind
@@ -101,6 +113,16 @@ export const VERDICT_NAMES: Record<"attack" | "false_alarm" | "expected" | "uncl
   expected: "expected activity",
   unclear: "not clear yet"
 };
+
+// what the role of an account allows
+export const ROLE_HELP = {
+  reader: "sees everything, changes nothing",
+  analyst: "works on incidents and alerts",
+  admin: "does everything an analyst does, and takes care of accounts, webhooks and imports"
+};
+
+// whether an address only leads somewhere on this computer
+export const isLocal = (address: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(address);
 
 // "1 report", "3 reports". many is for words that do not just take an s
 export function count(n: number, one: string, many = `${one}s`): string {

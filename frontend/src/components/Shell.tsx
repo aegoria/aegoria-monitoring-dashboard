@@ -5,14 +5,15 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { connectLive, useLive } from "../lib/live";
 import { useQuery } from "../lib/useQuery";
-import type { Summary } from "../lib/types";
+import type { StoppedSignIn, Summary, Webhook } from "../lib/types";
 import Boundary from "./Boundary";
 import Palette from "./Palette";
+import { StoppedNotice } from "./Stopped";
 
 const NAV = [
   { to: "/", label: "overview" },
-  { to: "/incidents", label: "incidents", count: "active_incidents" },
-  { to: "/alerts", label: "alerts", count: "open_alerts" },
+  { to: "/incidents", label: "incidents" },
+  { to: "/alerts", label: "alerts" },
   { to: "/attack", label: "techniques" },
   { to: "/cases", label: "cases" },
   { to: "/groups", label: "groups" },
@@ -22,7 +23,8 @@ const NAV = [
   { to: "/devices", label: "devices" },
   { to: "/reports", label: "reports" },
   { to: "/system", label: "system" }
-] as const satisfies readonly { to: string; label: string; count?: keyof Summary }[];
+];
+const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }, { to: "/webhooks", label: "webhooks" }];
 
 type Health = "up" | "down" | "checking";
 
@@ -47,10 +49,21 @@ function useHealth() {
 }
 
 export default function Shell() {
-  const { user, signOut } = useAuth();
+  const { user, can, signOut } = useAuth();
+  const pages = can("admin") ? ADMIN_NAV : NAV;
   const location = useLocation();
   const health = useHealth();
-  const summary = useQuery<Summary>("/dashboard/summary");
+  const summary = useQuery<Summary>("/dashboard/summary").data;
+  const stopped = useQuery<StoppedSignIn[]>("/auth/stopped").data ?? [];
+  const webhooks = useQuery<Webhook[]>(can("admin") ? "/webhooks" : null).data ?? [];
+  // what waits for somebody on a page
+  const waiting: Record<string, number | undefined> = {
+    "/incidents": summary?.active_incidents,
+    "/alerts": summary?.open_alerts,
+    "/team": new Set(stopped.map((s) => s.account_id).filter((id) => id !== user?.id)).size,
+    // nobody would notice by themselves that no message comes
+    "/webhooks": webhooks.filter((w) => w.problem && !w.paused).length
+  };
   const live = useLive();
   const [searching, setSearching] = useState(false);
 
@@ -87,15 +100,14 @@ export default function Shell() {
         </button>
 
         <nav className="nav" aria-label="primary">
-          {NAV.map((item, i) => (
+          {pages.map((item, i) => (
             <NavLink key={item.to} to={item.to} end={item.to === "/"}>
               <span className="idx">{String(i + 1).padStart(2, "0")}</span>
               <span>{item.label}</span>
-              {"count" in item && (summary.data?.[item.count] ?? 0) > 0 && (
-                <span className="count">{summary.data?.[item.count]}</span>
-              )}
+              {(waiting[item.to] ?? 0) > 0 && <span className="count">{waiting[item.to]}</span>}
             </NavLink>
           ))}
+          <NavLink to="/account" className="small-only">account</NavLink>
         </nav>
 
         <div className="rail-foot">
@@ -111,22 +123,20 @@ export default function Shell() {
             <span className={`dot ${health.db}`} />
             <span className="label">database {health.db}</span>
           </div>
-          <div>
-            <div style={{ fontSize: 13 }}>{user?.name}</div>
-            <button className="label" onClick={signOut}
-              style={{ background: "none", border: 0, padding: 0, marginTop: 6, cursor: "pointer" }}>
-              sign out
-            </button>
+          <div className="signed-in">
+            <NavLink to="/account" className="who" title="your account">{user?.name}</NavLink>
+            <button className="label" onClick={signOut}>sign out</button>
           </div>
         </div>
       </aside>
 
       <main className="main" id="main" tabIndex={-1}>
+        <StoppedNotice items={stopped} />
         {/* keyed by the address, so moving to another page clears an error */}
         <Boundary key={location.pathname}><Outlet /></Boundary>
       </main>
 
-      {searching && <Palette pages={NAV} onClose={() => setSearching(false)} />}
+      {searching && <Palette pages={[...pages, { to: "/account", label: "your account" }]} onClose={() => setSearching(false)} />}
     </div>
   );
 }

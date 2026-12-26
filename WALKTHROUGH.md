@@ -13,7 +13,7 @@ cd ../frontend && npm install && npm run dev        # the console on http://loca
 npm test                                            # in backend: the api tests, on a real postgres
 ```
 
-the simplest way is `./aegoria up` from the [organization repo](https://github.com/aegoria/.github), which starts this together with the engine and the ai model. sign in as `admin` with `ADMIN_PASSWORD` from `.env`.
+the simplest way is `./aegoria up` from the [organization repo](https://github.com/aegoria/.github), which starts this together with the engine and the ai model. sign in as `admin` with `ADMIN_PASSWORD` from `.env`, and add the others on the **team** page.
 
 ![an investigation](docs/investigation.png)
 
@@ -46,6 +46,8 @@ the pipeline sends one json report. the api checks the token first, then splits 
 | `incident_notes` | the history of an incident | a note, a status change, a tick, a verdict |
 | `investigation_steps` | the checklist | one step, and who did it when |
 
+four more are about the people who work with it: `accounts`, `sessions`, `recovery_codes` and `record_entries`, which says who did what. and three are about webhooks: `webhooks`, the `webhook_messages` that were sent, and `webhook_news`, what each of them was told already.
+
 every item comes with an id the engine computed from its content. the api uses those ids to **skip what it already has**, so the same log sent twice, or followed live, never shows up twice. when an attack grows, its incident is updated, not duplicated.
 
 when something is stored, the api tells every open console through a live connection, and the page reloads only what changed.
@@ -64,7 +66,10 @@ when something is stored, the api tells every open console through a live connec
 | library | 1,699 published reports | going to the original source |
 | addresses | everyone who logged in or tried | following one attacker |
 | logs, devices, reports | raw events, machines, runs | digging deeper |
-| system | services, model health, imports, data sources | checking that everything runs |
+| system | services, model health, how much each log brings, imports, data sources | checking that everything runs |
+| team | accounts, roles, sessions, and the record of who did what. for admins | knowing who can do what, and who did |
+| webhooks | which chats and programs are told about incidents, and what arrived. for admins | hearing of an attack without the console open |
+| your account | your password, second factor and sessions. behind your name | looking after your own access |
 
 press `/` anywhere to search. filters live in the address bar, so a filtered view can be bookmarked or sent.
 
@@ -112,7 +117,14 @@ code: `backend/src/services/investigationService.js` and `frontend/src/component
 
 | what | how |
 | :-- | :-- |
-| sign in | one operator account, signed session tokens, 10 tries per 15 minutes |
+| accounts | everybody has their own, as reader, analyst or admin. the api checks the role on every request, the console only leaves out buttons that would fail |
+| passwords | chosen by their owner behind a link that works once, and kept as scrypt hashes. an admin never sees one |
+| guessing | 5 wrong passwords for one account and 20 in all from one place, then it waits up to 15 minutes. never counted for the account alone, so a stranger cannot lock a colleague out |
+| second factor | codes from an authenticator app, and eight recovery codes for when the phone is gone. ten wrong codes within six hours, then it waits |
+| a stolen password | a right password without a right code is shown to the owner, who can say "that was me", and to every admin |
+| sessions | looked up on every request, so ending one or disabling somebody counts at once |
+| the record | who did what. the database refuses to change or delete an entry, and each is sealed together with the one before it |
+| webhooks | signed, with the time. never to an address inside the network, unless the server's settings open it |
 | reports in | a separate token, checked before anything is read |
 | queries | always with parameters, never glued together from input |
 | input | checked, bad input gets a clear 400, not a crash |
@@ -126,13 +138,14 @@ code: `backend/src/services/investigationService.js` and `frontend/src/component
 2. the console shows it live: one incident per attack, with the proof.
 3. investigate answers the first questions from the logs and suggests a verdict with reasons.
 4. real attack data from mitre shows what similar attackers did next, and who they were.
-5. everything a person does is recorded, and can be downloaded as a report.
+5. everything a person does is recorded under their name, and an incident with its whole history can be downloaded as a report.
 
 ## 9. files worth knowing
 
 ```
 backend/
   src/app.js                  middleware and routes
+  src/auth.js                 signing in and roles
   src/routes/                 one file per part of the api
   src/services/               the sql behind each part
     reportService.js          storing a report
@@ -140,8 +153,12 @@ backend/
     investigationService.js   the checks, opinion, checklist, verdict, report file
     caseService.js            att&ck: cases, groups, software, library
     addressService.js         addresses and the blocklist
+    accountService.js         accounts, passwords, links
+    sessionService.js         who is signed in where
+    recordService.js          who did what, and the check that nobody changed it
+    webhookService.js         what is news, and sending it until it arrives
   data/attack.json            the att&ck data
-  test/api.test.js            23 tests against a real postgres
+  test/                       run against a real postgres
 database/schema.sql           every table, applied on start
 frontend/src/
   pages/                      one file per page

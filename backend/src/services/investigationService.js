@@ -2,6 +2,7 @@
 // investigation asks are answered from the stored logs, the advice becomes a checklist, and at the end a
 // verdict is recorded. everything done is kept in the incident's history
 import db from "../db/db.js";
+import { record } from "../db/record.js";
 import { leads, similarCases, similarGroups } from "./caseService.js";
 import { fetchIncidentById } from "./incidentService.js";
 
@@ -135,6 +136,11 @@ const suggest = (incident, entries, after) => {
   const went = wentFurther(incident);
   if (entries.length === 0) {
     reasons.push("none of the addresses ever logged in");
+    // an attack on a website needs no login. the engine compares the answer with what the page usually sends
+    if (went.length === 0 && incident.findings.some((f) => f.rule === "web_attack_answered")) {
+      reasons.push("but the web server answered an attack with something it does not send to others");
+      return { verdict: "unclear", reasons, advice: "ask the site for the same page and look at the answer. if it holds what a stranger must not see, treat this as a real attack." };
+    }
     if (went.length === 0) {
       reasons.push(incident.background ? "it is background guessing by strangers" : "it got no further than trying");
       return { verdict: "expected", reasons, advice: "nothing got in. block the addresses if they keep coming, then close it as expected activity." };
@@ -201,7 +207,8 @@ const firstSteps = (incident) => [
   { title: "write down what happened and why you decided so", why: "the next person to see these addresses will want to know" }
 ];
 
-export const startInvestigation = async (id, user) => {
+export const startInvestigation = async (id, by) => {
+  const user = by.username;
   const started = await db.transaction(async (client) => {
     const { rows } = await client.query("SELECT status, assignee, payload FROM incidents WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) return false;
@@ -231,22 +238,30 @@ export const startInvestigation = async (id, user) => {
         [id, steps.map((s) => s.title), steps.map((s) => s.why)]
       );
     }
+    if (rows[0].status !== "investigating" || rows[0].assignee !== user) await record(client, by, "incidents", `took incident ${id} to investigate it`);
     return true;
   });
   return started ? fetchInvestigation(id) : null;
 };
 
-export const addStep = async (id, title, user) => {
-  const { rowCount } = await db.query(
-    `INSERT INTO investigation_steps (incident_id, position, title, added_by)
-     SELECT i.id, COALESCE((SELECT MAX(position) FROM investigation_steps WHERE incident_id = i.id), 0) + 1, $2, $3
-     FROM incidents i WHERE i.id = $1`,
-    [id, title, user]
-  );
-  return rowCount ? fetchInvestigation(id) : null;
+export const addStep = async (id, title, by) => {
+  const found = await db.transaction(async (client) => {
+    // the lock keeps two people from taking the same position
+    const { rowCount } = await client.query("SELECT 1 FROM incidents WHERE id = $1 FOR UPDATE", [id]);
+    if (!rowCount) return false;
+    await client.query(
+      `INSERT INTO investigation_steps (incident_id, position, title, added_by)
+       SELECT $1, COALESCE(MAX(position), 0) + 1, $2, $3 FROM investigation_steps WHERE incident_id = $1`,
+      [id, title, by.username]
+    );
+    await record(client, by, "incidents", `added a step to incident ${id}: ${title}`);
+    return true;
+  });
+  return found ? fetchInvestigation(id) : null;
 };
 
-export const markStep = async (id, stepId, done, user) => {
+export const markStep = async (id, stepId, done, by) => {
+  const user = by.username;
   const found = await db.transaction(async (client) => {
     const { rows } = await client.query(
       `UPDATE investigation_steps SET done_by = CASE WHEN $3 THEN $4 END, done_at = CASE WHEN $3 THEN NOW() END
@@ -257,6 +272,7 @@ export const markStep = async (id, stepId, done, user) => {
       await client.query("INSERT INTO incident_notes (incident_id, kind, author, body) VALUES ($1, 'step', $2, $3)", [
         id, user, `${done ? "done" : "undone"}: ${rows[0].title}`
       ]);
+      await record(client, by, "incidents", `${done ? "ticked" : "unticked"} a step of incident ${id}: ${rows[0].title}`);
       return true;
     }
     const { rowCount } = await client.query("SELECT 1 FROM investigation_steps WHERE incident_id = $1 AND id = $2", [id, stepId]);
@@ -266,7 +282,8 @@ export const markStep = async (id, stepId, done, user) => {
 };
 
 // closing with a verdict: a real attack or expected activity is resolved, a false alarm dismissed
-export const decide = async (id, verdict, summary, user) => {
+export const decide = async (id, verdict, summary, by) => {
+  const user = by.username;
   if (!VERDICTS.includes(verdict)) throw new Error("unknown verdict");
   const status = verdict === "false_alarm" ? "dismissed" : "resolved";
   const found = await db.transaction(async (client) => {
@@ -288,6 +305,7 @@ export const decide = async (id, verdict, summary, user) => {
       "UPDATE alerts SET status = 'resolved', updated_at = NOW() WHERE incident_id = $1 AND status <> 'resolved'",
       [id]
     );
+    await record(client, by, "incidents", `closed incident ${id} as ${VERDICT_NAMES[verdict]}${summary ? `: ${summary}` : ""}`);
     return true;
   });
   return found ? fetchIncidentById(id) : null;
@@ -297,46 +315,56 @@ export { VERDICTS };
 
 // the whole incident as a markdown file, to hand over or keep with a ticket
 const when = (t) => (t ? new Date(t).toISOString().replace("T", " ").slice(0, 19) + " utc" : "unknown");
-const line = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+// most of it was written by strangers, into a log. left alone, a user name could bring its own table or a picture
+// that everybody who opens the file asks the stranger's server for. links are spelled so that nobody clicks them
+const text = (s) =>
+  String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>|#~]/g, "\\$&")
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/\bwww\./gi, "www\\.");
+const names = (list, max = 20) =>
+  list.slice(0, max).map(text).join(", ") + (list.length > max ? ` and ${list.length - max} more` : "");
 
 export const writeReport = async (id) => {
   const incident = await fetchIncidentById(id);
   if (!incident) return null;
   const inv = await fetchInvestigation(id);
   const out = [];
-  out.push(`## incident ${incident.id}: ${line(incident.title)}`, "");
+  out.push(`## incident ${incident.id}: ${text(incident.title)}`, "");
   out.push(`| | |`, `| :-- | :-- |`);
   out.push(`| status | ${incident.status}${incident.verdict ? `, ${VERDICT_NAMES[incident.verdict]}` : ""} |`);
   out.push(`| severity | ${incident.severity}, score ${incident.score} of 100 |`);
-  out.push(`| hosts | ${incident.hosts.join(", ") || "none"} |`);
-  out.push(`| from | ${incident.source_ips.slice(0, 20).join(", ") || "local"}${incident.source_ips.length > 20 ? ` and ${incident.source_ips.length - 20} more` : ""} |`);
-  out.push(`| accounts | ${incident.users.slice(0, 20).join(", ") || "none"} |`);
+  out.push(`| hosts | ${names(incident.hosts) || "none"} |`);
+  out.push(`| from | ${names(incident.source_ips) || "local"} |`);
+  out.push(`| accounts | ${names(incident.users) || "none"} |`);
   out.push(`| when | ${when(incident.first_seen)} to ${when(incident.last_seen)}, ${incident.event_count} events |`);
-  out.push(`| investigated by | ${incident.assignee ?? "nobody yet"}${incident.investigation_started ? `, since ${when(incident.investigation_started)}` : ""} |`);
-  out.push(`| how far it got | ${incident.tactics.join(", ")} |`, "");
-  out.push("### what happened", "", line(incident.summary), "");
+  out.push(`| investigated by | ${text(incident.assignee ?? "nobody yet")}${incident.investigation_started ? `, since ${when(incident.investigation_started)}` : ""} |`);
+  out.push(`| how far it got | ${names(incident.tactics)} |`, "");
+  out.push("### what happened", "", text(incident.summary), "");
   out.push("### evidence", "");
   for (const f of incident.findings) {
-    out.push(`- ${when(f.first_seen ?? f.timestamp)}, ${f.severity}: ${line(f.title)}${f.technique ? ` (${f.technique})` : ""}`);
+    out.push(`- ${when(f.first_seen ?? f.timestamp)}, ${f.severity}: ${text(f.title)}${f.technique ? ` (${text(f.technique)})` : ""}`);
   }
-  out.push("", "### what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${inv.suggestion.advice}`, "");
-  for (const r of inv.suggestion.reasons) out.push(`- ${r}`);
+  out.push("", "### what the checks found", "", `first opinion: **${inv.suggestion.verdict.replace("_", " ")}**. ${text(inv.suggestion.advice)}`, "");
+  for (const r of inv.suggestion.reasons) out.push(`- ${text(r)}`);
   if (inv.got_in.length) {
     out.push("", "logins that worked from these addresses:", "");
-    for (const g of inv.got_in) out.push(`- ${g.username} from ${g.ip} on ${g.host}, ${g.times} times, logged in from there ${g.before} times before`);
+    for (const g of inv.got_in) out.push(`- ${text(g.username)} from ${text(g.ip)} on ${text(g.host)}, ${g.times} times, logged in from there ${g.before} times before`);
   }
   if (inv.afterwards.kinds.length) {
-    out.push("", `in the ${inv.checked.hours_after} hours after: ${inv.afterwards.kinds.map((k) => `${k.events} ${k.kind}`).join(", ")}`);
+    out.push("", `in the ${inv.checked.hours_after} hours after: ${inv.afterwards.kinds.map((k) => `${k.events} ${text(k.kind)}`).join(", ")}`);
   }
   if (inv.leads.length) {
     out.push("", "what real attacks that did the same went on to do:", "");
     for (const l of inv.leads) out.push(`- ${l.id} ${l.name} (${l.stage}), by ${l.by.slice(0, 3).join(", ")}${l.detectable ? "" : ". not visible in these logs"}`);
   }
   out.push("", "### checklist", "");
-  for (const s of inv.steps) out.push(`- [${s.done_at ? "x" : " "}] ${line(s.title)}${s.done_at ? ` (${s.done_by}, ${when(s.done_at)})` : ""}`);
+  for (const s of inv.steps) out.push(`- [${s.done_at ? "x" : " "}] ${text(s.title)}${s.done_at ? ` (${text(s.done_by)}, ${when(s.done_at)})` : ""}`);
   if (inv.steps.length === 0) out.push("not started");
   out.push("", "### history", "");
-  for (const n of incident.notes) out.push(`- ${when(n.created_at)}, ${n.author}, ${n.kind}: ${line(n.body)}`);
+  for (const n of incident.notes) out.push(`- ${when(n.created_at)}, ${text(n.author)}, ${n.kind}: ${text(n.body)}`);
   if (incident.notes.length === 0) out.push("nothing yet");
   out.push("", "---", "", `written by the aegoria dashboard on ${when(new Date())}. att&ck data: © 2026 The MITRE Corporation, reproduced and distributed with its permission.`, "");
   return out.join("\n");

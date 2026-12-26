@@ -1,58 +1,23 @@
-// runs against a real postgres, in a database of its own that is dropped and created again here.
-// DB_HOST, DB_PORT, DB_USER and DB_PASSWORD say where, DB_NAME is ignored
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { after, before, beforeEach, test } from "node:test";
-import pg from "pg";
 
-const DATABASE = "aegoria_test";
-Object.assign(process.env, {
-  DB_NAME: DATABASE,
-  ADMIN_PASSWORD: "correct horse",
-  AUTH_SECRET: "s".repeat(40),
-  AEGORIA_INGEST_TOKEN: "t".repeat(20),
-  AEGORIA_RUST_URL: "http://127.0.0.1:9",
-  AEGORIA_AI_URL: "http://127.0.0.1:9"
-});
+import { PASSWORD, sample, start } from "./server.js";
 
-const { default: config } = await import("../src/config.js");
-const fixture = JSON.parse(await readFile(new URL("fixtures/report.json", import.meta.url), "utf8"));
-const sample = () => structuredClone(fixture);
+const fixture = sample();
+let server, config, db, base, ingest, token;
 
-let api, db, base, token;
-
-const call = async (path, { method = "GET", body, headers = {}, as = token } = {}) => {
-  const response = await fetch(base + path, {
-    method,
-    headers: { ...(as && { Authorization: `Bearer ${as}` }), ...(body !== undefined && { "Content-Type": "application/json" }), ...headers },
-    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body)
-  });
-  return { status: response.status, body: await response.json() };
-};
-const ingest = (report, key = "t".repeat(20)) =>
-  call("/reports", { method: "POST", body: report, headers: { "X-Aegoria-Token": key }, as: null });
+const call = (path, options = {}) => server.call(path, { as: token, ...options });
 
 before(async () => {
-  const admin = new pg.Client({ ...config.db, database: "postgres" });
-  await admin.connect();
-  await admin.query(`DROP DATABASE IF EXISTS ${DATABASE}`);
-  await admin.end();
-  const { default: app } = await import("../src/app.js");
-  ({ default: db } = await import("../src/db/db.js"));
-  api = http.createServer(app).listen(0, "127.0.0.1");
-  await new Promise((done) => api.once("listening", done));
-  base = `http://127.0.0.1:${api.address().port}`;
-  token = (await call("/auth/login", { method: "POST", body: { username: "admin", password: "correct horse" } })).body.token;
+  server = await start("aegoria_test");
+  ({ config, db, base, ingest } = server);
+  token = (await server.signIn("admin", PASSWORD)).body.token;
 });
 
 beforeEach(() => db.query("TRUNCATE incident_notes, incidents, alerts, audit_logs, reports RESTART IDENTITY CASCADE"));
 
-after(async () => {
-  api?.closeAllConnections();
-  api?.close();
-  await db?.end();
-});
+after(() => server?.stop());
 
 test("everything but health and sign in needs a session", async () => {
   for (const path of ["/incidents", "/alerts", "/logs", "/devices", "/reports", "/reports/1", "/dashboard/summary", "/attack",
@@ -162,9 +127,36 @@ test("hostile text in a report cannot break anything", async () => {
   report.findings[0].count = "many";
   report.incidents[0].score = -5;
   report.ai_analysis.alerts.push(null, 7, { alert_id: {}, techniques: "T1", final_score: "x" });
+  report.events_processed = 2 ** 40;
+  // names are cut after 200 characters, here through the middle of the last one
+  report.incidents[0].users = [`${"x".repeat(199)}\u{1f600}`];
   assert.equal((await ingest(report)).status, 201);
   assert.equal((await call("/attack")).status, 200);
   assert.equal((await call("/alerts")).status, 200);
+  assert.equal((await call("/reports")).status, 200);
+});
+
+test("zero bytes in a request are an answer, not an error", async () => {
+  for (const path of ["/alerts?q=a%00b", "/devices/a%00b", "/logs?q=%00"]) assert.equal((await call(path)).status, 400, path);
+  assert.equal((await server.signIn("ad\0min", "wrong")).status, 401);
+  await ingest(sample());
+  assert.equal((await call("/incidents/1/notes", { method: "POST", body: { body: "a\0b" } })).body.notes[0].body, "ab");
+});
+
+test("what a stranger wrote into a log stays text in the file for a ticket", async () => {
+  const report = sample();
+  const [incident] = report.incidents;
+  incident.title = "login of [x](http://203.0.113.9/a) | ![](http://203.0.113.9/b.png)";
+  incident.users = ["a|b", "<img src=//203.0.113.9/c>", "`d`", "www.e.example"];
+  incident.summary = "# one\n\n| two |";
+  await ingest(report);
+  const { id } = (await call("/incidents")).body.items.find((i) => i.title === incident.title);
+  await call(`/incidents/${id}/notes`, { method: "POST", body: { body: "see **this**\n# not a heading" } });
+  const { body: text } = await call(`/incidents/${id}/report`);
+  assert.ok(text.includes(String.raw`login of \[x\](http\://203.0.113.9/a) \| !\[\](http\://203.0.113.9/b.png)`));
+  assert.ok(text.includes(String.raw`| accounts | a\|b, \<img src=//203.0.113.9/c\>, \`d\`, www\.e.example |`));
+  assert.ok(text.includes(String.raw`\# one \| two \|`));
+  assert.ok(text.includes(String.raw`note: see \*\*this\*\* \# not a heading`));
 });
 
 test("bad reports are refused with a reason", async () => {
@@ -206,6 +198,43 @@ test("the system page survives the other services being down", async () => {
   const { status, body } = await call("/system");
   assert.equal(status, 200);
   assert.deepEqual([body.database.up, body.engine.up, body.ai.up], [true, false, false]);
+  assert.equal(body.logs, null);
+});
+
+test("the system page says how much each log brings in, whatever a report claims", async () => {
+  const log = { path: "/var/log/audit/audit.log", lines: 600, events: 100, events_per_day: 2400 };
+  await ingest({ ...sample(), logs: [log, { path: "odd", lines: -5, events: "many" }, { path: 7 }, null] });
+  assert.deepEqual((await call("/system")).body.logs.items, [log, { path: "odd", lines: 0, events: 0, events_per_day: 0 }]);
+  // logs from elsewhere say nothing about this system
+  await ingest({ ...sample(), report_id: "imported", source: "secrepo", generated_at: "2030-01-01T00:00:00Z", logs: [] });
+  assert.equal((await call("/system")).body.logs.items.length, 2);
+});
+
+test("the other services get our token, and their refusal is passed on", async () => {
+  const seen = [];
+  const service = http.createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    const open = req.url === "/health" || req.headers.authorization === "Bearer right";
+    res.writeHead(open ? 200 : 401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(open ? { running: true, version: "9" } : { error: "send a token" }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => service.once("listening", done));
+  const before = { services: config.services, serviceToken: config.serviceToken };
+  const url = `http://127.0.0.1:${service.address().port}`;
+  try {
+    Object.assign(config, { services: { engine: url, ai: url }, serviceToken: "" });
+    const { engine } = (await call("/system")).body;
+    assert.deepEqual([engine.up, engine.stream, engine.refused], [true, null, "send a token"]);
+    assert.ok(seen.every((header) => header === undefined));
+
+    config.serviceToken = "right";
+    const { engine: known, ai } = (await call("/system")).body;
+    assert.deepEqual([known.stream.running, known.refused, ai.refused], [true, null, null]);
+  } finally {
+    Object.assign(config, before);
+    service.closeAllConnections();
+    service.close();
+  }
 });
 
 test("open consoles hear about new reports", async () => {
@@ -414,6 +443,34 @@ test("an owner who mistyped is told apart from a stranger", async () => {
   assert.equal(body.usual_places.find((u) => u.username === "backup").places.find((p) => p.ip === "203.0.113.66").times, 3);
   // it went on to privilege escalation, so it is not called a false alarm
   assert.notEqual(body.suggestion.verdict, "false_alarm");
+});
+
+test("an attack that a website answered is not waved through because nobody logged in", async () => {
+  const report = sample();
+  const [incident] = report.incidents;
+  const finding = { ...report.findings.find((f) => f.id === incident.finding_ids[0]), rule: "web_attack_answered", tactic: "initial access", technique: "T1190" };
+  Object.assign(incident, { title: "possible web server compromise", finding_ids: [finding.id], source_ips: ["198.51.100.99", "dsl-17.example.net"] });
+  await ingest({ ...report, findings: [finding], incidents: [incident] });
+  const { id } = (await call("/incidents?q=possible%20web")).body.items[0];
+  const { suggestion } = (await call(`/incidents/${id}/investigation`)).body;
+  assert.equal(suggestion.verdict, "unclear");
+  assert.ok(suggestion.reasons.some((r) => r.includes("the web server answered")));
+
+  // a firewall can only do something with addresses
+  await call(`/incidents/${id}/verdict`, { method: "POST", body: { verdict: "attack" } });
+  const list = await (await fetch(`${base}/addresses/blocklist?failures=100000`, { headers: { Authorization: `Bearer ${token}` } })).text();
+  assert.ok(list.includes("198.51.100.99  #") && !list.includes("dsl-17"));
+});
+
+test("the sample data loads over what is there", async () => {
+  await ingest(sample());
+  await call("/incidents/1/investigation", { method: "POST" });
+  const { runSqlFile } = await import("../src/db/db.js");
+  await runSqlFile("seed_data.sql");
+  await runSqlFile("schema.sql");
+  assert.equal((await call("/incidents")).body.total, 0);
+  assert.ok((await call("/logs")).body.total > 50);
+  assert.equal((await call("/auth/me")).status, 200); // accounts are left alone
 });
 
 test("threat groups, their software and the published reports", async () => {
