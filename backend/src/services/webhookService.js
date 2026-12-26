@@ -6,6 +6,7 @@ import config from "../config.js";
 import db from "../db/db.js";
 import { record } from "../db/record.js";
 import { badRequest, conflict, notFound, SEVERITIES } from "../lib/http.js";
+import { publish } from "../lib/live.js";
 import { checkAddress, post, reasonOf } from "../lib/outside.js";
 import { decrypt, encrypt } from "../lib/secrets.js";
 
@@ -185,6 +186,7 @@ const send = async ({ id, body, address, signing_key: key }) => {
      WHERE id = $1`,
     [id, problem]
   );
+  publish("webhooks");
   return problem;
 };
 
@@ -267,6 +269,7 @@ export const addWebhook = async (by, { name, address, format, min_severity: leve
     await record(client, by, "webhooks", `added ${name}, which tells ${url.host} about incidents from ${level} on`);
     return rows[0].id;
   });
+  publish("webhooks");
   return { ...(await fetchWebhook(id)), signing_key: `whsec_${key.toString("base64")}` };
 };
 
@@ -289,15 +292,18 @@ export const changeWebhook = async (by, id, { paused, min_severity: level }) => 
       await record(client, by, "webhooks", `${paused ? "paused" : "started"} ${before.name}`);
     }
   });
+  publish("webhooks");
   return fetchWebhook(id);
 };
 
-export const removeWebhook = (by, id) =>
-  db.transaction(async (client) => {
+export const removeWebhook = async (by, id) => {
+  await db.transaction(async (client) => {
     const { rows } = await client.query("DELETE FROM webhooks WHERE id = $1 RETURNING name, host", [id]);
     if (!rows[0]) throw notFound("webhook");
     await record(client, by, "webhooks", `removed ${rows[0].name}, which told ${rows[0].host}`);
   });
+  publish("webhooks");
+};
 
 export const testWebhook = async (by, id) => {
   const message = await db.transaction(async (client) => {
@@ -309,7 +315,7 @@ export const testWebhook = async (by, id) => {
   const [taken] = await takeMessages(message);
   if (!taken) throw notFound("webhook"); // somebody removed it just now
   const problem = await send(taken);
-  return { arrived: problem === null, problem };
+  return { arrived: problem === null, problem, links_to: config.consoleUrl };
 };
 
 export const fetchMessages = async (id) => {

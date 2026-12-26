@@ -74,6 +74,39 @@ export interface RecordCheck {
   seal: string | null;
 }
 
+// where incidents are announced. of the address, only the host is shown
+export interface Webhook {
+  id: number;
+  name: string;
+  host: string;
+  format: "json" | "chat";
+  min_severity: "critical" | "high" | "medium";
+  paused: boolean;
+  created_at: string;
+  last_sent: string | null;
+  // these three are about the newest message
+  problem: string | null;
+  attempts: number | null;
+  next_try: string | null;
+}
+
+export interface WebhookMessage {
+  id: string;
+  created_at: string;
+  // none in a test
+  incidents: number;
+  attempts: number;
+  next_try: string | null;
+  sent_at: string | null;
+  problem: string | null;
+}
+
+export interface WebhookTest {
+  arrived: boolean;
+  problem: string | null;
+  links_to: string;
+}
+
 export interface LogEntry {
   id: number;
   device_id: string | null;

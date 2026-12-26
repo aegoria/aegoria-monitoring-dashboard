@@ -86,7 +86,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - when a right password was not followed by a right code, its owner is asked whether that was them, and admins see it without looking for it
 - see where you are signed in, and end what you left open somewhere. admins can do that for everybody
 - a changed role, a disabled account or an ended session counts at once
-- the record lists who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports, searchable
+- the record lists who did what: sign ins and failed tries, and every change to accounts, incidents, alerts, webhooks and imports, searchable
 - the record can only grow. a check shows whether somebody changed it in the database, and a seal to keep elsewhere shows whether its end was cut off
 - the account from the server's settings is an admin and always works, so nobody can be locked out for good
 
@@ -98,6 +98,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 - what does not arrive is sent again for two days, always with the same id
 - every message is signed together with the time, so the other side can tell it is real and not an old one
 - a test says at once whether an address works, and what is wrong with it
+- a page for admins has all of them with what was sent, and the menu shows when something does not arrive
 
 ## getting around
 

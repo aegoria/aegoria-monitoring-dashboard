@@ -26,6 +26,7 @@ import System from "./pages/System";
 import NotFound from "./pages/NotFound";
 import Team from "./pages/Team";
 import Technique from "./pages/Technique";
+import Webhooks from "./pages/Webhooks";
 import Welcome from "./pages/Welcome";
 
 // nothing behind the shell renders until the server has confirmed the session
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="reports/:id" element={<ReportDetail />} />
             <Route path="system" element={<System />} />
             <Route path="team" element={<RequireAdmin><Team /></RequireAdmin>} />
+            <Route path="webhooks" element={<RequireAdmin><Webhooks /></RequireAdmin>} />
             <Route path="account" element={<Account />} />
             <Route path="*" element={<NotFound />} />
           </Route>

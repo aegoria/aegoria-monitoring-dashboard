@@ -927,6 +927,7 @@ td.wrap {
 
 .drawer footer {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 18px 28px;
   border-top: 1px solid var(--line);

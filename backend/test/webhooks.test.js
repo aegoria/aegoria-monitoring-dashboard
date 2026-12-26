@@ -231,21 +231,34 @@ test("nothing is sent to the inside of the network", async () => {
   const { id } = await add({ address: "https://moves.example/" });
   leadsTo = [{ address: "192.168.0.1", family: 4 }];
   const { body } = await call(`/webhooks/${id}/test`, { method: "POST" });
-  assert.deepEqual(body, { arrived: false, problem: "moves.example is inside a network. AEGORIA_WEBHOOK_ALLOW on the server can open it" });
+  assert.equal(body.arrived, false);
+  assert.equal(body.problem, "moves.example is inside a network. AEGORIA_WEBHOOK_ALLOW on the server can open it");
 });
 
 test("a test says what is wrong, without repeating what the other side said", async () => {
   const { id } = await add();
   const run = async () => (await call(`/webhooks/${id}/test`, { method: "POST" })).body;
-  assert.deepEqual(await run(), { arrived: true, problem: null });
+  assert.deepEqual(await run(), { arrived: true, problem: null, links_to: "https://console.example" });
   assert.equal(JSON.parse(got[0].text).type, "test");
   answer = 302;
   got = [];
   assert.match((await run()).problem, /a redirect \(302\)/);
   assert.equal(got.length, 1, "and it does not go there");
   answer = 500;
-  assert.deepEqual(await run(), { arrived: false, problem: "it answered with 500" });
+  assert.equal((await run()).problem, "it answered with 500");
   assert.deepEqual(await sent(3600), [], "a test is not sent again");
+});
+
+test("open consoles hear that something did not arrive", async () => {
+  const { id } = await add();
+  const stop = new AbortController();
+  const live = await fetch(`${server.base}/live`, { headers: { Authorization: `Bearer ${token}` }, signal: stop.signal });
+  const reader = live.body.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match((await reader.read()).value, /event: hello/);
+  answer = 500;
+  await call(`/webhooks/${id}/test`, { method: "POST" });
+  assert.match((await reader.read()).value, /event: webhooks/);
+  stop.abort();
 });
 
 test("a test that was cut off does not keep the news back", { timeout: 30_000 }, async () => {
@@ -261,7 +274,7 @@ test("a test that was cut off does not keep the news back", { timeout: 30_000 },
   const [message] = await sent();
   assert.equal(message?.type, "incidents");
   release();
-  assert.deepEqual((await testing).body, { arrived: true, problem: null });
+  assert.equal((await testing).body.arrived, true);
 });
 
 test("names from a log cannot call everybody in a chat", async () => {

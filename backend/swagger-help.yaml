@@ -457,10 +457,10 @@ paths:
       summary: send a test message now
       responses:
         "200":
-          description: whether it arrived
+          description: whether it arrived, and where the links in messages lead
           content:
             application/json:
-              example: { arrived: false, problem: nothing listens there }
+              example: { arrived: false, problem: nothing listens there, links_to: "https://console.example.com" }
         "404": { description: no such webhook }
 
   /webhooks/{id}/messages:
@@ -1026,7 +1026,7 @@ paths:
     get:
       tags: [system]
       summary: server sent events, one whenever something changed
-      description: event names are hello, report, incident and alert. ends when the session does.
+      description: event names are hello, report, incident, alert, sign ins and webhooks. ends when the session does.
       responses:
         "200":
           description: a stream that stays open

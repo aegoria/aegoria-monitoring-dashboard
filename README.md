@@ -57,15 +57,15 @@ guessing passwords is slowed down without letting a stranger lock somebody out. 
 
 somebody who found out a password still needs the code. ten wrong ones are allowed within six hours, which leaves them a chance of about 4% in a whole year of trying. and they are noticed: when a right password is not followed by a right code, the console asks the owner whether that was them, and tells every admin on the overview and the team page. it stays until the owner says yes or the password is changed.
 
-the **record** on the team page says who did what: sign ins and failed tries, and every change to accounts, incidents, alerts and imports. the api can only add to it, the database refuses to change or delete an entry, and every entry is sealed together with the one before it, so a change made by going around that shows. somebody with the password of the database could still cut off the end. that is why the page shows the newest seal: keep it somewhere else and look for it later.
+the **record** on the team page says who did what: sign ins and failed tries, and every change to accounts, incidents, alerts, webhooks and imports. the api can only add to it, the database refuses to change or delete an entry, and every entry is sealed together with the one before it, so a change made by going around that shows. somebody with the password of the database could still cut off the end. that is why the page shows the newest seal: keep it somewhere else and look for it later.
 
 if somebody lost their phone and the recovery codes, an admin takes their second factor off on the team page. if it happened to the only admin, it takes the database: `UPDATE accounts SET totp_on = FALSE, totp_secret = NULL WHERE username = 'admin';`
 
 ## webhooks
 
-an admin can have incidents announced somewhere else, in a chat or to a program of your own. it is quiet on purpose. an incident is told when it is new, when it got worse, when it goes on after somebody resolved it, and when it comes back after a week, each of those once. background guessing, imported logs, old logs and what somebody dismissed are left out. the first message leaves after ten seconds and holds everything that came up by then. after that there is one every ten minutes at most, or every minute while something is critical.
+an admin can have incidents announced somewhere else, in a chat or to a program of your own, on the **webhooks** page. it is quiet on purpose. an incident is told when it is new, when it got worse, when it goes on after somebody resolved it, and when it comes back after a week, each of those once. background guessing, imported logs, old logs and what somebody dismissed are left out. the first message leaves after ten seconds and holds everything that came up by then. after that there is one every ten minutes at most, or every minute while something is critical.
 
-`format` is `chat` or `json`. `chat` sends `{"text": "..."}`, the format of slack's incoming webhooks, which mattermost and rocket.chat read as well, and discord if `/slack` is added to the address. `json` is for programs:
+a chat gets `{"text": "..."}`, a line and a link for each incident. that is the format of slack's incoming webhooks, which mattermost and rocket.chat read as well, and discord if `/slack` is added to the address. a program gets everything about each incident:
 
 ```json
 {
@@ -91,7 +91,7 @@ an admin can have incidents announced somewhere else, in a chat or to a program 
 
 anything but a 2xx answer within ten seconds means that it did not arrive. then it is sent again, with the same id and longer and longer pauses, for two days. an answer can get lost too, so the same message may arrive twice.
 
-messages are signed as described on [standardwebhooks.com](https://www.standardwebhooks.com), where there are libraries to check that. by hand: `webhook-signature` is `v1,` and the base64 of an hmac-sha256 over `<webhook-id>.<webhook-timestamp>.<body>`. its key is the part of your signing key behind `whsec_`, which is base64 too. refuse a message whose timestamp is more than five minutes off. the signing key is shown once, when the webhook is added.
+messages are signed as described on [standardwebhooks.com](https://www.standardwebhooks.com), where there are libraries to check that. by hand: `webhook-signature` is `v1,` and the base64 of an hmac-sha256 over `<webhook-id>.<webhook-timestamp>.<body>`. its key is the part of your signing key behind `whsec_`, which is base64 too. refuse a message whose timestamp is more than five minutes off. the signing key is shown once, when a webhook for a program is added.
 
 ## configuration
 
@@ -131,6 +131,7 @@ the frontend needs no configuration for local use. if the api runs somewhere els
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
 - **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button for admins to take them out again, and where outside data comes from.
 - **team**, for admins, has the accounts and the record. **your account** is behind your name.
+- **webhooks**, for admins, says who else hears about incidents, tries out whether an address works, and shows what was sent and what did not arrive. a number next to it in the menu means that something does not arrive.
 
 an internet facing server is guessed at all day by strangers. when three or more of them only guessed on the same host and day, the engine puts them together in one **background** incident that never scores above 30. the incident list leaves them out unless you ask for them.
 

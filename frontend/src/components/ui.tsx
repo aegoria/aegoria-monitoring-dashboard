@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { eventName } from "../lib/format";
 import type { AlertStatus, IncidentStatus, Reason, Severity as SeverityLevel } from "../lib/types";
@@ -208,6 +208,21 @@ export function Drawer({
         {footer && <footer>{footer}</footer>}
       </aside>
     </>
+  );
+}
+
+export function CopyField({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="inline-form">
+      <input className="input mono" readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} />
+      {/* browsers only offer this on https and on this computer */}
+      {navigator.clipboard && (
+        <button className="btn" type="button" onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>
+          {copied ? "copied" : "copy"}
+        </button>
+      )}
+    </div>
   );
 }
 

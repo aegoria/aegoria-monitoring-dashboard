@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 
 import Sessions from "../components/Sessions";
 import { StoppedList } from "../components/Stopped";
-import { Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Section, Segmented } from "../components/ui";
+import { CopyField, Drawer, Empty, ErrorLine, Loading, PageHead, Pager, Section, Segmented } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { count, fmtDateTime, fmtNumber, fmtRelative, ROLE_HELP } from "../lib/format";
+import { count, fmtDateTime, fmtNumber, fmtRelative, isLocal, ROLE_HELP } from "../lib/format";
 import type { Account, AccountLink, Page, RecordCheck, RecordEntry, Role, SignedIn, StoppedSignIn } from "../lib/types";
 import { useDebounced, useQuery } from "../lib/useQuery";
 
@@ -14,9 +14,8 @@ const ROLES: { value: Role; label: string }[] = [
   { value: "analyst", label: "analyst" },
   { value: "admin", label: "admin" }
 ];
-const AREAS = ["sign in", "accounts", "incidents", "alerts", "imports"];
+const AREAS = ["sign in", "accounts", "incidents", "alerts", "webhooks", "imports"];
 const LIMIT = 50;
-const HERE_ONLY = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 
 const standing = (a: Account) => {
   if (a.disabled) return "disabled";
@@ -24,21 +23,6 @@ const standing = (a: Account) => {
   if (!a.has_password) return a.from_environment ? "no password in the server's settings" : "the link ran out";
   return a.second_factor ? "active, with a second factor" : "active";
 };
-
-function CopyField({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="inline-form">
-      <input className="input mono" readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} />
-      {/* browsers only offer this on https and on this computer */}
-      {navigator.clipboard && (
-        <button className="btn" type="button" onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>
-          {copied ? "copied" : "copy"}
-        </button>
-      )}
-    </div>
-  );
-}
 
 function OneTimeLink({ link, name }: { link: AccountLink; name: string }) {
   return (
@@ -48,7 +32,7 @@ function OneTimeLink({ link, name }: { link: AccountLink; name: string }) {
         not shown again. whoever has it can take over the account, so send it where only {name} reads it.
       </p>
       <CopyField label="link" value={`${window.location.origin}/welcome#${link.token}`} />
-      {HERE_ONLY && (
+      {isLocal(window.location.origin) && (
         <p className="muted">
           this address only works on this computer. open the console under the address the others use before you make a link, or
           put that in front of <code>/welcome</code>.

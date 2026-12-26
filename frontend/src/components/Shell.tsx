@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { connectLive, useLive } from "../lib/live";
 import { useQuery } from "../lib/useQuery";
-import type { StoppedSignIn, Summary } from "../lib/types";
+import type { StoppedSignIn, Summary, Webhook } from "../lib/types";
 import Boundary from "./Boundary";
 import Palette from "./Palette";
 import { StoppedNotice } from "./Stopped";
@@ -24,7 +24,7 @@ const NAV = [
   { to: "/reports", label: "reports" },
   { to: "/system", label: "system" }
 ];
-const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }];
+const ADMIN_NAV = [...NAV, { to: "/team", label: "team" }, { to: "/webhooks", label: "webhooks" }];
 
 type Health = "up" | "down" | "checking";
 
@@ -55,11 +55,14 @@ export default function Shell() {
   const health = useHealth();
   const summary = useQuery<Summary>("/dashboard/summary").data;
   const stopped = useQuery<StoppedSignIn[]>("/auth/stopped").data ?? [];
+  const webhooks = useQuery<Webhook[]>(can("admin") ? "/webhooks" : null).data ?? [];
   // what waits for somebody on a page
   const waiting: Record<string, number | undefined> = {
     "/incidents": summary?.active_incidents,
     "/alerts": summary?.open_alerts,
-    "/team": new Set(stopped.map((s) => s.account_id).filter((id) => id !== user?.id)).size
+    "/team": new Set(stopped.map((s) => s.account_id).filter((id) => id !== user?.id)).size,
+    // nobody would notice by themselves that no message comes
+    "/webhooks": webhooks.filter((w) => w.problem && !w.paused).length
   };
   const live = useLive();
   const [searching, setSearching] = useState(false);

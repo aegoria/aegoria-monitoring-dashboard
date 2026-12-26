@@ -117,8 +117,11 @@ export const VERDICT_NAMES: Record<"attack" | "false_alarm" | "expected" | "uncl
 export const ROLE_HELP = {
   reader: "sees everything, changes nothing",
   analyst: "works on incidents and alerts",
-  admin: "does everything an analyst does, and takes care of accounts and imports"
+  admin: "does everything an analyst does, and takes care of accounts, webhooks and imports"
 };
+
+// whether an address only leads somewhere on this computer
+export const isLocal = (address: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(address);
 
 // "1 report", "3 reports". many is for words that do not just take an s
 export function count(n: number, one: string, many = `${one}s`): string {
