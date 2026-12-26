@@ -349,6 +349,8 @@ export interface SearchHit {
 
 export interface SystemState {
   database: { up: boolean };
+  // how much each log brings in, from the newest report
+  logs: { at: string; items: { path: string; lines: number; events: number; events_per_day: number }[] } | null;
   // refused: why a service that is up does not answer the dashboard
   engine: { up: boolean; ms: number | null; version: string | null; stream: { running: boolean } | null; refused: string | null };
   ai: {

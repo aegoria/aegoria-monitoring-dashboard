@@ -198,6 +198,16 @@ test("the system page survives the other services being down", async () => {
   const { status, body } = await call("/system");
   assert.equal(status, 200);
   assert.deepEqual([body.database.up, body.engine.up, body.ai.up], [true, false, false]);
+  assert.equal(body.logs, null);
+});
+
+test("the system page says how much each log brings in, whatever a report claims", async () => {
+  const log = { path: "/var/log/audit/audit.log", lines: 600, events: 100, events_per_day: 2400 };
+  await ingest({ ...sample(), logs: [log, { path: "odd", lines: -5, events: "many" }, { path: 7 }, null] });
+  assert.deepEqual((await call("/system")).body.logs.items, [log, { path: "odd", lines: 0, events: 0, events_per_day: 0 }]);
+  // logs from elsewhere say nothing about this system
+  await ingest({ ...sample(), report_id: "imported", source: "secrepo", generated_at: "2030-01-01T00:00:00Z", logs: [] });
+  assert.equal((await call("/system")).body.logs.items.length, 2);
 });
 
 test("the other services get our token, and their refusal is passed on", async () => {

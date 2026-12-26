@@ -66,7 +66,7 @@ when something is stored, the api tells every open console through a live connec
 | library | 1,699 published reports | going to the original source |
 | addresses | everyone who logged in or tried | following one attacker |
 | logs, devices, reports | raw events, machines, runs | digging deeper |
-| system | services, model health, imports, data sources | checking that everything runs |
+| system | services, model health, how much each log brings, imports, data sources | checking that everything runs |
 | team | accounts, roles, sessions, and the record of who did what. for admins | knowing who can do what, and who did |
 | webhooks | which chats and programs are told about incidents, and what arrived. for admins | hearing of an attack without the console open |
 | your account | your password, second factor and sessions. behind your name | looking after your own access |

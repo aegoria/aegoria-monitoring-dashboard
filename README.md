@@ -129,7 +129,7 @@ the frontend needs no configuration for local use. if the api runs somewhere els
 - **logs** lists every stored event, with filters for device, type and severity. click a row to see its details.
 - **devices** lists each machine seen in the data, with links to its logs and alerts.
 - **reports** lists every pipeline run. each report has its own page with the full analysis, timeline and a json download.
-- **system** shows whether the engine, the ai service and the database are up, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button for admins to take them out again, and where outside data comes from.
+- **system** shows whether the engine, the ai service and the database are up, how many events a day each log brings, and the health of the ai model: what it learned from, and whether it still recognizes known attacks. it also lists imported logs, with a button for admins to take them out again, and where outside data comes from.
 - **team**, for admins, has the accounts and the record. **your account** is behind your name.
 - **webhooks**, for admins, says who else hears about incidents, tries out whether an address works, and shows what was sent and what did not arrive. a number next to it in the menu means that something does not arrive.
 

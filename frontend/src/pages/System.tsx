@@ -180,6 +180,29 @@ export default function System() {
         </Section>
       </div>
 
+      {s?.logs && s.logs.items.length > 0 && (
+        <Section title="logs" className="section">
+          <p className="muted" style={{ marginTop: 0 }}>
+            what each log brought, as of {fmtDateTime(s.logs.at)}, the busiest first. for a log that is followed that is its last day.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th className="num">events a day</th><th>log</th><th className="num">events</th><th className="num">lines read</th></tr></thead>
+              <tbody>
+                {s.logs.items.map((log) => (
+                  <tr key={log.path}>
+                    <td className="mono num">{fmtNumber(log.events_per_day)}</td>
+                    <td className="mono" style={{ overflowWrap: "anywhere" }}>{log.path}</td>
+                    <td className="mono num">{fmtNumber(log.events)}</td>
+                    <td className="mono num">{fmtNumber(log.lines)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+
       <Section title="imports" className="section"><Imports /></Section>
 
       <Section title="data from elsewhere" className="section">

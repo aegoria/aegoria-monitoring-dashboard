@@ -73,6 +73,7 @@ everything the dashboard does, grouped by topic. for how it works step by step, 
 
 ### system
 
+- how many events a day each log brings, so one that floods the others can be found
 - whether the engine, the ai service and the database are up
 - the health of the ai model: what it learned from, and whether it still recognizes known attacks
 - the list of imported logs, with a button to take each one out again
