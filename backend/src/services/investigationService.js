@@ -136,6 +136,11 @@ const suggest = (incident, entries, after) => {
   const went = wentFurther(incident);
   if (entries.length === 0) {
     reasons.push("none of the addresses ever logged in");
+    // an attack on a website needs no login. the engine compares the answer with what the page usually sends
+    if (went.length === 0 && incident.findings.some((f) => f.rule === "web_attack_answered")) {
+      reasons.push("but the web server answered an attack with something it does not send to others");
+      return { verdict: "unclear", reasons, advice: "ask the site for the same page and look at the answer. if it holds what a stranger must not see, treat this as a real attack." };
+    }
     if (went.length === 0) {
       reasons.push(incident.background ? "it is background guessing by strangers" : "it got no further than trying");
       return { verdict: "expected", reasons, advice: "nothing got in. block the addresses if they keep coming, then close it as expected activity." };

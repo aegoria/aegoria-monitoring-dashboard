@@ -63,7 +63,8 @@ const EVENT_NAMES: Record<string, string> = {
   networkconnection: "network connection",
   privilegeescalation: "privilege escalation",
   fileaccess: "file access",
-  systemevent: "system event"
+  systemevent: "system event",
+  webrequest: "web request"
 };
 export const eventName = (value: string | null | undefined) =>
   value ? (EVENT_NAMES[value.toLowerCase()] ?? humanize(value)) : "-";

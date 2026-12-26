@@ -435,6 +435,23 @@ test("an owner who mistyped is told apart from a stranger", async () => {
   assert.notEqual(body.suggestion.verdict, "false_alarm");
 });
 
+test("an attack that a website answered is not waved through because nobody logged in", async () => {
+  const report = sample();
+  const [incident] = report.incidents;
+  const finding = { ...report.findings.find((f) => f.id === incident.finding_ids[0]), rule: "web_attack_answered", tactic: "initial access", technique: "T1190" };
+  Object.assign(incident, { title: "possible web server compromise", finding_ids: [finding.id], source_ips: ["198.51.100.99", "dsl-17.example.net"] });
+  await ingest({ ...report, findings: [finding], incidents: [incident] });
+  const { id } = (await call("/incidents?q=possible%20web")).body.items[0];
+  const { suggestion } = (await call(`/incidents/${id}/investigation`)).body;
+  assert.equal(suggestion.verdict, "unclear");
+  assert.ok(suggestion.reasons.some((r) => r.includes("the web server answered")));
+
+  // a firewall can only do something with addresses
+  await call(`/incidents/${id}/verdict`, { method: "POST", body: { verdict: "attack" } });
+  const list = await (await fetch(`${base}/addresses/blocklist?failures=100000`, { headers: { Authorization: `Bearer ${token}` } })).text();
+  assert.ok(list.includes("198.51.100.99  #") && !list.includes("dsl-17"));
+});
+
 test("the sample data loads over what is there", async () => {
   await ingest(sample());
   await call("/incidents/1/investigation", { method: "POST" });
